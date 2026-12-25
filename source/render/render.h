@@ -11,59 +11,114 @@ header included in hcex build.
 /* ---------- headers */
 
 #include "render_cameras.h"
-#include "structures/structures.h"
-#include "structures/structure_render.h"
+#include "structure_bsp_definitions.h"
 
 /* ---------- constants */
 
 enum
 {
-	MAXIMUM_RENDERED_DISTANT_LIGHTS = 2,
-	MAXIMUM_RENDERED_POINT_LIGHTS = 2,
-	MAXIMUM_RENDERED_ENVIRONMENT_SURFACES = 16384,
-	MAXIMUM_RENDERED_CLUSTERS = 128,
-	MAXIMUM_SURFACES_PER_STRUCTURE = 0x20000,
-	MAXIMUM_RENDERED_LIGHTS = 128,
-	MAXIMUM_LIGHTS_PER_MAP = 896,
-	MAXIMUM_LENS_FLARES_PER_LIGHT = 8,
-	MAXIMUM_QUEUED_LENS_FLARES = 8,
+	MAXIMUM_NUMBER_OF_BUILD_SPRITE_BITMAPS = 8,
+};
+
+enum
+{
+	_render_screen_flash_type_none = 0,
+	_render_screen_flash_type_lighten,
+	_render_screen_flash_type_darken,
+	_render_screen_flash_type_max,
+	_render_screen_flash_type_min,
+	_render_screen_flash_type_invert,
+	_render_screen_flash_type_tint,
+	NUMBER_OF_RENDER_SCREEN_FLASH_TYPES,
+};
+
+enum
+{
+	_build_sprite_normal = 0,
+	_build_sprite_parallel,
+	_build_sprite_perpendicular,
+	NUMBER_OF_BUILD_SPRITE_ORIENTATIONS,
+};
+
+enum
+{
+	_build_sprite_viewer_space_bit = 0,
+	_build_sprite_u_mirror_bit,
+	_build_sprite_v_mirror_bit,
+	NUMBER_OF_BUILD_SPRITE_FLAGS,
+};
+
+enum
+{
+	_build_sprite_rotational_viewer_space_bit = 0,
+	_build_sprite_rotational_sideways_rotation_animates_bit,
+	NUMBER_OF_BUILD_SPRITE_ROTATIONAL_FLAGS,
+};
+
+enum
+{
+	_build_sprites_screen_space_bit = 0,
+	_build_sprites_first_person_bit,
+	NUMBER_OF_BUILD_SPRITES_FLAGS,
+};
+
+enum
+{
+	_render_model_effect_type_none = 0,
+	_render_model_effect_type_active_camouflage,
+	_render_model_effect_type_transparent_zbuffered,
+	NUMBER_OF_RENDER_MODEL_EFFECT_TYPES,
 };
 
 /* ---------- macros */
 
 /* ---------- structures */
 
-struct render_distant_light
+struct render_animation
 {
-	real_rgb_color color;
-	real_vector3d direction;
+	real_rgb_color const *colors;
+	real const *values;
 };
 
-struct render_lighting
-{
-	real_rgb_color ambient_color;
-	short distant_light_count;
-	word pad;
-	struct render_distant_light distant_lights[MAXIMUM_RENDERED_DISTANT_LIGHTS];
-	short point_light_count;
-	word pad1;
-	long point_light_indices[MAXIMUM_RENDERED_POINT_LIGHTS];
-	real_argb_color reflection_tint_color;
-	real_vector3d shadow_vector;
-	real_rgb_color shadow_color;
-};
-
-/* HCEX and the PC-demo PDB type node_matrices as a non-const `real_matrix4x3 *`.
-   It is declared const here because its users store const node-matrix pointers
-   into it (transparent_geometry_group.node_matrices is const in HCEX as well);
-   the qualifier changes no emitted byte, and the non-const spelling would add
-   eleven C4090 const-qualifier warnings in five translation units. */
 struct render_skinning
 {
-	real_matrix4x3 const *node_matrices;
+	real_matrix4x3 *node_matrices;
 	short node_matrix_count;
 };
 
+struct render_sort_filth
+{
+	short *prev_group_presorted_index_reference;
+	short *next_group_presorted_index_reference;
+	short group_index;
+	short next_part_index;
+	short part_index;
+	word pad;
+};
+
+struct render_model_effect
+{
+	short type;
+	real intensity;
+	real parameter;
+	long source_object_index;
+	real_point3d source_object_centroid;
+	struct shader *modifier_shader;
+	struct render_animation modifier_animation;
+};
+
+struct render_screen_flash
+{
+	short type;
+	real intensity;
+	real_argb_color color;
+};
+
+struct render_screen_effect
+{
+	short type;
+	real intensity;
+};
 
 struct rendered_cluster
 {
@@ -97,6 +152,27 @@ struct render_globals
 	long environment_surface_indices[MAXIMUM_RENDERED_ENVIRONMENT_SURFACES];
 };
 
+struct build_sprite_group
+{
+	long vertex_buffer_index;
+	void *vertices;
+	short sprite_count;
+	struct bitmap_data *bitmap;
+};
+
+struct build_sprite_data
+{
+	long bitmap_group_index;
+	short maximum_sprite_count;
+	short screen_space;
+	struct shader_effect const *shader;
+	short sprite_count;
+	unsigned long flags;
+	real_point3d centroid;
+	short group_count;
+	struct build_sprite_group groups[MAXIMUM_NUMBER_OF_BUILD_SPRITE_BITMAPS];
+};
+
 /* ---------- prototypes/RENDER.C */
 
 void render_effects(boolean enable);
@@ -104,56 +180,66 @@ void render_initialize(void);
 void render_initialize_for_new_map(void);
 void render_dispose_from_old_map(void);
 void render_dispose(void);
-
-void render_frame(
-	struct render_window *windoze,
-	short window_count,
-	point2d const *screenshot_page_index,
-	point2d const *screenshot_index,
-	struct bitmap_data *screenshot_bitmap,
-	real time_delta_since_tick_sec);
-void render_frame_pregame(
-	struct render_window const *window,
-	struct bitmap_data *bitmap);
-void render_frame_present(
-	const point2d *screenshot_index,
-	struct bitmap_data *bitmap);
-boolean render_location_visible(
-	struct location *location);
-struct rendered_cluster *rendered_cluster_get(
-	short rendered_cluster_index);
+void render_frame(struct render_window *windoze, short window_count, point2d const *screenshot_page_index, point2d const *screenshot_index, struct bitmap_data *screenshot_bitmap, real time_delta_since_tick_sec);
+void render_frame_pregame(struct render_window const *window, struct bitmap_data *screenshot_bitmap);
+void render_frame_present(point2d const *screenshot_index, struct bitmap_data *bitmap);
+boolean render_location_visible(struct location *location);
+struct rendered_cluster *rendered_cluster_get(short rendered_cluster_index);
 
 /* ---------- prototypes/RENDER_CONTRAILS.C */
 
-void render_contrails_ground_mapped(
-	void);
-void render_contrails_media_mapped(
-	void);
-void render_contrails_normal(
-	void);
+void render_contrails_ground_mapped(void);
+void render_contrails_media_mapped(void);
+void render_contrails_normal(void);
+
+/* ---------- prototypes/RENDER_MEDIA.C */
+
+void render_media_initialize_for_new_map(void);
+void render_media_dispose_from_old_map(void);
+boolean render_media_build_render_target(void);
+void render_media(void);
+
+/* ---------- prototypes/RENDER_SKY.C */
+
+void render_sky(void);
+
+/* ---------- prototypes/RENDER_SPRITE.C */
+
+void build_sprite_prepare_for_window(void);
+void build_sprites_begin(struct build_sprite_data *data, short maximum_sprite_count, long bitmap_group_index, struct shader_effect const *shader, unsigned long flags);
+void build_sprites_end(struct build_sprite_data *data);
+void build_sprite(struct build_sprite_data *data, short mode, short sequence_index, short sprite_index, real_point3d const *untransformed_origin, real_vector3d const *untransformed_direction, real rotation, real scale, real_argb_color const *color, real fade, unsigned long flags);
+void build_sprite_rotational(struct build_sprite_data *data, unsigned long flags, short first_sequence_index, short sprite_index, real_point3d const *untransformed_origin, real_vector3d const *untransformed_axis_of_rotation, real rotation, real scale, real_argb_color const *color, real fade);
 
 /* ---------- prototypes/RENDER_OBJECTS.C */
 
-void render_objects_initialize(
-	void);
-void render_objects_initialize_for_new_map(
-	void);
-void render_objects_dispose_from_old_map(
-	void);
-void render_objects_dispose(
-	void);
-struct render_lighting *object_get_cached_render_lighting(
-	long object_index,
-	real level_of_detail_pixels);
-void render_objects(
-	void);
-void render_object_shadows(
-	void);
+void render_objects_initialize(void);
+void render_objects_initialize_for_new_map(void);
+void render_objects_dispose_from_old_map(void);
+void render_objects_dispose(void);
+void render_objects(void);
+void render_object_shadows(void);
+struct render_lighting *object_get_cached_render_lighting(long object_index, real level_of_detail_pixels);
+
+/* ---------- prototypes/RENDER_PARTICLES.C */
+
+boolean local_player_is_first_person(short local_player_index);
+void render_particles(void);
 
 /* ---------- globals */
 
 extern struct render_globals render;
+extern boolean debug_render_freeze;
+extern boolean render_contrails_enabled;
+extern boolean render_particles_enabled;
 extern boolean render_particle_systems_enabled;
+extern boolean render_weather_particle_systems_enabled;
+
+extern boolean render_shadows;
+extern boolean debug_objects;
+extern boolean debug_inactive_objects;
+
+extern boolean debug_sprites;
 
 /* ---------- public code */
 

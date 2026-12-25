@@ -24,6 +24,7 @@ enum
 
 #define SWAP2(q) (((q)>>8) | (((q)<<8)&0xff00))
 #define SWAP4(q) (((q)>>24) | (((q)>>8)&0xff00) | (((q)<<8)&0x00ff0000) | (((q)<<24)&0xff000000))
+#define SWAP8(q) (((q)>>56) | (((q)>>40)&0xff00) | (((q)>>24)&0xff0000) | (((q)>>8)&0xff000000) | (((q)<<8)&0xff00000000) | (((q)<<24)&0xff0000000000) | (((q)<<40)&0xff000000000000) | ((q)<<56)) /* fake name */
 
 /* ---------- types */
 
@@ -44,5 +45,12 @@ void byte_swap_memory(void *memory, long count, byte_swap_code code);
 long byte_swap_codes_size(char *name, byte_swap_code *codes);
 void byte_swap_data(struct byte_swap_definition *definition, void *data, long data_count);
 void byte_swap_data_explicit(char *name, long size, byte_swap_code *codes, long data_count, void *data);
+
+/* ---------- globals */
+
+extern struct byte_swap_definition byte_bs_definition;
+extern struct byte_swap_definition word_bs_definition;
+extern struct byte_swap_definition long_bs_definition;
+extern struct byte_swap_definition int64_bs_definition;
 
 #endif // __BYTE_SWAPPING_H

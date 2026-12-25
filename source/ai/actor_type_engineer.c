@@ -1,22 +1,16 @@
 /*
 ACTOR_TYPE_ENGINEER.C
-
-symbols in this file:
-00026610 0200:
-	_engineer_decide_action (0000)
-002463C0 0009:
-	??_C@_08NCGGGNGI@engineer?$AA@ (0000)
-002B6B44 0020:
-	_actor_type_engineer (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-
-#include "actions.h"
 #include "actors.h"
+#include "ai_debug.h"
+#include "encounters.h"
+#include "props.h"
 #include "actor_types.h"
+#include "units.h"
 
 /* ---------- constants */
 
@@ -26,21 +20,19 @@ symbols in this file:
 
 /* ---------- prototypes */
 
-void engineer_decide_action(
-	long actor_index);
+void engineer_decide_action(long actor_index);
 
 /* ---------- globals */
 
 struct actor_type_definition actor_type_engineer =
 {
 	"engineer",
-	4,
-	0,
-	0,
-	0,
-	0,
+	_race_covenant,
+	_actor_pursuit_always,
+	_actor_pursuit_always,
+	_actor_pursuit_always,
 	FALSE,
-	{ 0, 0 },
+	FALSE,
 	NULL,
 	engineer_decide_action,
 	NULL,
@@ -49,8 +41,6 @@ struct actor_type_definition actor_type_engineer =
 
 /* ---------- public code */
 
-/* ---------- private code */
-
 void engineer_decide_action(
 	long actor_index)
 {
@@ -58,14 +48,15 @@ void engineer_decide_action(
 
 	actor_action_handle_initial_action(actor_index);
 	actor_action_handle_pending_command_list(actor_index);
-	actor_action_handle_surprise(actor_index, TRUE);
+	actor_action_handle_surprise(actor_index, _actor_surprise_unprepared_enemy_shooting);
+
 	if (!actor_action_deny_transition(actor_index))
 	{
 		actor_action_handle_panic_from_damage(actor_index);
 		actor_action_handle_panic_from_attached_projectiles(actor_index);
 		actor_action_handle_panic_from_attached_melee_attackers(actor_index);
 		actor_action_handle_panic_from_burning_to_death(actor_index);
-		actor_action_handle_panic_transition(actor_index, TRUE, FALSE, 9);
+		actor_action_handle_panic_transition(actor_index, _actor_panic_damage, FALSE, _actor_panic_grenade_attached_to_us);
 		actor_action_handle_combat_transition(actor_index);
 		actor_action_handle_grenade_throwing(actor_index);
 		actor_action_handle_danger_avoidance(actor_index);
@@ -75,63 +66,57 @@ void engineer_decide_action(
 	{
 	case _actor_action_fight:
 	case _actor_action_charge:
-		if (actor_action_handle_combat_status(actor_index, TRUE, FALSE) ||
-			actor_action_handle_combat_failure(actor_index))
+		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
 		{
-			return;
+			if (!actor_action_handle_combat_failure(actor_index))
+			{
+				actor_action_handle_evasion(actor_index);
+			}
 		}
-		actor_action_handle_evasion(actor_index);
-		return;
-
+		break;
 	case _actor_action_guard:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_guarding(actor_index, _actor_action_fight, _actor_action_guard),
-			FALSE);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_guarding(actor_index, _actor_combat_status_definite, _actor_combat_status_dangerous), FALSE);
+		break;
 	case _actor_action_flee:
 		if (actor->state.action_data.flee.unable_to_flee)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
+		}
 		else
+		{
 			actor_action_handle_done_fleeing(actor_index);
-		return;
-
+		}
+		break;
 	case _actor_action_uncover:
 	case _actor_action_search:
 	case _actor_action_wait:
 		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
+		{
 			actor_action_handle_exit_pursuit(actor_index);
-		return;
-
+		}
+		break;
 	case _actor_action_vehicle:
-		if (actor->state.action_data.vehicle.vehicle_entry_done ||
-			actor->state.action_data.vehicle.vehicle_entry_failed)
+		if (actor->state.action_data.vehicle.vehicle_entry_done || actor->state.action_data.vehicle.vehicle_entry_failed)
 		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
 		}
-		return;
-
+		break;
 	case _actor_action_obey:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor->state.action_data.obey.initiative,
-			actor->state.action_data.obey.finished);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor->state.action_data.obey.initiative, actor->state.action_data.obey.finished);
+		break;
 	case _actor_action_converse:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_conversing(actor_index),
-			actor->state.action_data.converse.failed ||
-				actor->external_orders.conversation_index == NONE);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_conversing(actor_index),
+			actor->state.action_data.converse.failed || actor->external_orders.conversation_index == NONE);
+		break;
 	case _actor_action_avoid:
-		if (actor->danger_zone.danger_type == 0)
+		if (actor->danger_zone.danger_type == _actor_danger_zone_none)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
-		return;
+		}
+		break;
 	}
 
 	return;
 }
+
+/* ---------- private code */

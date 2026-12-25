@@ -1,229 +1,86 @@
 /*
 RASTERIZER_XBOX_MOTION_SENSOR.C
-
-symbols in this file:
-0015D220 01b0:
-	_code_0015d220 (D3DDevice_SetRenderState)
-0015D3D0 0050:
-	_code_0015d3d0 (D3DDevice_SetTextureStageState)
-0015D420 0220:
-	_code_0015d420 (IDirect3DDevice8_SetRenderState)
-0015D640 0060:
-	_code_0015d640 (IDirect3DDevice8_SetTextureStageState)
-0015D6A0 0010:
-	_code_0015d6a0 (IDirect3DDevice8_SetVertexShaderConstant)
-0015D6B0 0020:
-	_code_0015d6b0 (IDirect3DDevice8_SetVertexData2f)
-0015D6D0 0030:
-	_code_0015d6d0 (IDirect3DDevice8_SetVertexData4f)
-0015D700 0010:
-	_code_0015d700 (IDirect3DDevice8_SetVertexData2s)
-0015D710 0010:
-	_code_0015d710 (IDirect3DDevice8_Begin)
-0015D720 0010:
-	_code_0015d720 (IDirect3DDevice8_End)
-0015D730 0280:
-	__rasterizer_hud_motion_sensor_blip_begin (0000)
-0015D9B0 0180:
-	__rasterizer_hud_motion_sensor_blip_draw (0000)
-0015DB30 0780:
-	__rasterizer_hud_motion_sensor_blip_end (0000)
-00291ECC 003f:
-	??_C@_0DP@DPMIHOMG@c?3?2halo?2SOURCE?2rasterizer?2xbox?2r@ (0000)
-00291F0C 0004:
-	__real@bd000000 (0000)
-00465E27 0001:
-	_bss_00465e27 (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-#include "cache/texture_cache.h"
-#include "cseries/errors.h"
-#include "bitmaps/bitmap_group.h"
-#include "game/players.h"
-#include "interface/interface.h"
-#include "math/real_math.h"
-#include "rasterizer/rasterizer.h"
-#include "rasterizer/rasterizer_console_vars.h"
-#include <xtl.h>
-#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
-
-/* ---------- constants */
-
-/* ---------- macros */
-
-/* ---------- structures */
-
-/* ---------- prototypes */
-
-struct bitmap_data *bitmap_group_try_and_get_bitmap(
-	long bitmap_group_index,
-	short bitmap_index);
-
-void rasterizer_set_target(
-	word target,
-	boolean use_depth_buffer,
-	boolean clear_color,
-	boolean clear_depth,
-	boolean clear_stencil);
-
-void rasterizer_set_target_as_texture(
-	short stage,
-	long target,
-	boolean filtered);
-
-void rasterizer_set_texture_bitmap_data(
-	short stage,
-	struct bitmap_data const *bitmap);
-
-void rasterizer_set_vertex_shader_permutation(
-	short vertex_type,
-	short permutation,
-	boolean one_node);
-
-void rasterizer_set_pixel_shader(
-	struct pixel_shader_definition const *definition);
-
-void SetRenderStateSmart(
-	unsigned long state,
-	unsigned long value);
+#include "rasterizer_xbox.h"
+#include "objects.h"
+#include "collision_bsp.h"
+#include "render.h"
+#include "network_game_globals.h"
+#include "rasterizer.h"
+#include "players.h"
+#include "bitmaps_inlines.h"
+#include "rasterizer_console_vars.h"
+#include "light_definitions.h"
+#include "shaders.h"
+#include "rasterizer/common/rasterizer_common.h"
+#include "texture_cache.h"
 
 /* ---------- globals */
 
-extern void *global_d3d_device;
-extern struct pixel_shader_definition pixel_shader;
-
-static boolean bss_00465e27 = {0};
+static boolean rasterizer_motion_sensor_begin_said_to_draw;
 
 /* ---------- public code */
 
 void _rasterizer_hud_motion_sensor_blip_begin(
 	void)
 {
-	struct bitmap_data *blip_bitmap;
-	struct bitmap_data *large_blip_bitmap;
-	real vertex_constants[5][4];
+	struct bitmap_data *blip_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_motion_blip), 0);
+	struct bitmap_data *custom_blip_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_iface_map1), 0);
 
-	blip_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_motion_blip),
-		0);
-	large_blip_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_iface_map1),
-		0);
+	match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c", 27, global_d3d_device);
 
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c",
-		27,
-		global_d3d_device);
+	rasterizer_motion_sensor_begin_said_to_draw = FALSE;
 
-	bss_00465e27 = FALSE;
 	if (rasterizer_debug_options.draw_hud_motion_sensor &&
 		_texture_cache_bitmap_get_hardware_format(blip_bitmap, FALSE, TRUE) &&
-		_texture_cache_bitmap_get_hardware_format(large_blip_bitmap, FALSE, TRUE))
+		_texture_cache_bitmap_get_hardware_format(custom_blip_bitmap, FALSE, TRUE))
 	{
-		bss_00465e27 = TRUE;
-		rasterizer_set_target(4, FALSE, FALSE, TRUE, FALSE);
+		rasterizer_motion_sensor_begin_said_to_draw = TRUE;
+
+		rasterizer_set_target(_rasterizer_target_sun_glow_primary, 0, PIXEL32_FROM_ARGB(0, 0, 0, 0), TRUE, FALSE);
 		rasterizer_set_texture_bitmap_data(0, blip_bitmap);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSU, D3DTADDRESS_BORDER);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSV, D3DTADDRESS_BORDER);
+		SetTextureStageStateSmart(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
 
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSU,
-			D3DTADDRESS_BORDER);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_BORDER);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MAGFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MINFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MIPFILTER,
-			D3DTEXF_POINT);
+		SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CCW);
+		SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+		SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+		SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ONE);
+		SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_ONE);
+		SetRenderStateSmart(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZBIAS, 0);
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			0x901);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_SRCBLEND,
-			D3DBLEND_ONE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_DESTBLEND,
-			D3DBLEND_ONE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_BLENDOP,
-			D3DBLENDOP_ADD);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
+		rasterizer_set_vertex_shader_permutation(_vertex_shader_screen, _rasterizer_vertex_type_dynamic_screen, _screen_vertex_shader_permutation_screen);
 
-		rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
+		{
+			real vsh_constants__screenproj[VSH_CONSTANTS__SCREENPROJ_COUNT][4] =
+			{
+				{1.f, 0.f, 0.f, 0.f},
+				{0.f, 1.f, 0.f, 0.f},
+				{0.f, 0.f, 1.f, 0.f},
+				{0.f, 0.f, 0.f, 1.f},
+				{1.f, 1.f, 0.f, 1.f}
+			};
 
-		vertex_constants[0][0] = 1.0f;
-		vertex_constants[0][1] = 0.0f;
-		vertex_constants[0][2] = 0.0f;
-		vertex_constants[0][3] = 0.0f;
-		vertex_constants[1][0] = 0.0f;
-		vertex_constants[1][1] = 1.0f;
-		vertex_constants[1][2] = 0.0f;
-		vertex_constants[1][3] = 0.0f;
-		vertex_constants[2][0] = 0.0f;
-		vertex_constants[2][1] = 0.0f;
-		vertex_constants[2][2] = 1.0f;
-		vertex_constants[2][3] = 0.0f;
-		vertex_constants[3][0] = 0.0f;
-		vertex_constants[3][1] = 0.0f;
-		vertex_constants[3][2] = 0.0f;
-		vertex_constants[3][3] = 1.0f;
-		vertex_constants[4][0] = 1.0f;
-		vertex_constants[4][1] = 1.0f;
-		vertex_constants[4][2] = 0.0f;
-		vertex_constants[4][3] = 1.0f;
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-68,
-			vertex_constants,
-			5);
+			IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device,
+				VSH_CONSTANTS__SCREENPROJ_OFFSET,
+				vsh_constants__screenproj,
+				VSH_CONSTANTS__SCREENPROJ_COUNT);
+		}
 
-		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-		pixel_shader.texture_modes = 1;
-		pixel_shader.combiner_count = 1;
-		pixel_shader.final_combiner_inputs_abcd = 0x08040000;
+		memset(&pixel_shader, 0, sizeof(pixel_shader));
+		pixel_shader.PSTextureModes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+		pixel_shader.PSCombinerCount = PS_COMBINERCOUNT(1, PS_COMBINERCOUNT_MUX_LSB | PS_COMBINERCOUNT_SAME_C0 | PS_COMBINERCOUNT_SAME_C1);
+		pixel_shader.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(PS_REGISTER_T0, PS_REGISTER_V0, PS_REGISTER_ZERO, PS_REGISTER_ZERO);
 		rasterizer_set_pixel_shader(&pixel_shader);
 	}
 
@@ -231,70 +88,38 @@ void _rasterizer_hud_motion_sensor_blip_begin(
 }
 
 void _rasterizer_hud_motion_sensor_blip_draw(
-	real_point2d const *position,
-	real intensity,
-	real size,
-	real_rgb_color const *color,
-	boolean large_blip)
+	real_point2d const *blip_position,
+	real fade,
+	real radius,
+	real_rgb_color const *blip_color,
+	boolean custom)
 {
-	struct bitmap_data *blip_bitmap;
-	struct bitmap_data *large_blip_bitmap;
-	real_point2d scaled_position;
-	real radius;
+	struct bitmap_data *blip_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_motion_blip), 0);
+	struct bitmap_data *custom_blip_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_iface_map1), 0);
 
-	blip_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_motion_blip),
-		0);
-	large_blip_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_iface_map1),
-		0);
+	match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c", 109, global_d3d_device);
 
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c",
-		109,
-		global_d3d_device);
+	rasterizer_set_texture_bitmap_data(0, custom ? custom_blip_bitmap : blip_bitmap);
 
-	rasterizer_set_texture_bitmap_data(
-		0,
-		large_blip ? large_blip_bitmap : blip_bitmap);
-	if (rasterizer_debug_options.draw_hud_motion_sensor && bss_00465e27)
+	if (rasterizer_debug_options.draw_hud_motion_sensor && rasterizer_motion_sensor_begin_said_to_draw)
 	{
-		radius = size * 0.0625f;
-		scaled_position.x = position->x * -0.03125f;
-		scaled_position.y = position->y * -0.03125f;
+		real_point2d blip_draw_position;
+		real const pixel_size = 1.f / 64.f;
+		real blip_size = 4.f * pixel_size * radius;
+
+		blip_draw_position.x = -blip_position->x / 32.f;
+		blip_draw_position.y = -blip_position->y / 32.f;
 
 		IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			9,
-			color->red * intensity,
-			color->green * intensity,
-			color->blue * intensity,
-			1.0f);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			scaled_position.x - radius,
-			scaled_position.y + radius);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			scaled_position.x + radius,
-			scaled_position.y + radius);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 1);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			scaled_position.x + radius,
-			scaled_position.y - radius);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 1);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			scaled_position.x - radius,
-			scaled_position.y - radius);
+		IDirect3DDevice8_SetVertexData4f(global_d3d_device, D3DVSDE_TEXCOORD0, fade * blip_color->red, fade * blip_color->green, fade * blip_color->blue, 1.f);
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 0, 0);
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, blip_draw_position.x - blip_size, blip_draw_position.y + blip_size);
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 1, 0);
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, blip_draw_position.x + blip_size, blip_draw_position.y + blip_size);
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 1, 1);
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, blip_draw_position.x + blip_size, blip_draw_position.y - blip_size);
+		IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 0, 1);
+		IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, blip_draw_position.x - blip_size, blip_draw_position.y - blip_size);
 		IDirect3DDevice8_End(global_d3d_device);
 	}
 
@@ -302,312 +127,172 @@ void _rasterizer_hud_motion_sensor_blip_draw(
 }
 
 void _rasterizer_hud_motion_sensor_blip_end(
-	real_point2d const *center,
-	real scale)
+	real_point2d const *center_point,
+	real theta)
 {
-	struct bitmap_data *sweep_bitmap;
-	struct bitmap_data *sweep_mask_bitmap;
-	real vertex_constants[5][4];
-	real half_scale;
-	real high;
-	real low;
-	real radius;
-	short height;
-	short width;
+	boolean success = TRUE;
+	struct bitmap_data *sweep_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_motion_sweep), 0);
+	struct bitmap_data *sweep_mask_bitmap = bitmap_group_try_and_get_bitmap(interface_get_tag_index(_interface_bitmap_motion_sweep_mask), 0);
 
-	sweep_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_motion_sweep),
-		0);
-	sweep_mask_bitmap = bitmap_group_try_and_get_bitmap(
-		interface_get_tag_index(_interface_bitmap_motion_sweep_mask),
-		0);
+	match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c", 156, global_d3d_device);
 
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_motion_sensor.c",
-		156,
-		global_d3d_device);
-
-	if (rasterizer_debug_options.draw_hud_motion_sensor)
+	if (rasterizer_debug_options.draw_hud_motion_sensor &&
+		rasterizer_motion_sensor_begin_said_to_draw &&
+		_texture_cache_bitmap_get_hardware_format(sweep_bitmap, FALSE, TRUE) &&
+		_texture_cache_bitmap_get_hardware_format(sweep_mask_bitmap, FALSE, TRUE))
 	{
-		if (bss_00465e27 &&
-			_texture_cache_bitmap_get_hardware_format(sweep_bitmap, FALSE, TRUE) &&
-			_texture_cache_bitmap_get_hardware_format(sweep_mask_bitmap, FALSE, TRUE))
+		real size;
+		real const pixel_size = 1.f / 64.f;
+		real const border_size = 1.f / 32.f;
+		real minimum = pixel_size - (border_size + 1.f);
+		real maximum = border_size + 1.f + pixel_size;
+
+		rasterizer_set_texture_bitmap_data(0, sweep_bitmap);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSU, D3DTADDRESS_BORDER);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSV, D3DTADDRESS_BORDER);
+		SetTextureStageStateSmart(0, D3DTSS_BORDERCOLOR, D3DCOLOR_ARGB(70, 0, 0, 0));
+		SetTextureStageStateSmart(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+
+		SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CCW);
+		SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+		SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+		SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ONE);
+		SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
+		SetRenderStateSmart(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZBIAS, 0);
+
+		rasterizer_set_vertex_shader_permutation(_vertex_shader_screen, _rasterizer_vertex_type_dynamic_screen, _screen_vertex_shader_permutation_screen);
+
 		{
-			rasterizer_set_texture_bitmap_data(0, sweep_bitmap);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_BORDERCOLOR,
-				0x46000000);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_POINT);
+			real vsh_constants__screenproj[VSH_CONSTANTS__SCREENPROJ_COUNT][4] =
+			{
+				{1.f, 0.f, 0.f, 0.f},
+				{0.f, 1.f, 0.f, 0.f},
+				{0.f, 0.f, 1.f, 0.f},
+				{0.f, 0.f, 0.f, 1.f},
+				{1.f, 1.f, 0.f, 1.f}
+			};
 
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_CULLMODE,
-				0x901);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				D3DCOLORWRITEENABLE_RED |
-				D3DCOLORWRITEENABLE_GREEN |
-				D3DCOLORWRITEENABLE_BLUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_SRCBLEND,
-				D3DBLEND_ONE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_DESTBLEND,
-				D3DBLEND_SRCALPHA);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_BLENDOP,
-				D3DBLENDOP_ADD);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZBIAS,
-				0);
-			rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
-
-			vertex_constants[0][0] = 1.0f;
-			vertex_constants[0][1] = 0.0f;
-			vertex_constants[0][2] = 0.0f;
-			vertex_constants[0][3] = 0.0f;
-			vertex_constants[1][0] = 0.0f;
-			vertex_constants[1][1] = 1.0f;
-			vertex_constants[1][2] = 0.0f;
-			vertex_constants[1][3] = 0.0f;
-			vertex_constants[2][0] = 0.0f;
-			vertex_constants[2][1] = 0.0f;
-			vertex_constants[2][2] = 1.0f;
-			vertex_constants[2][3] = 0.0f;
-			vertex_constants[3][0] = 0.0f;
-			vertex_constants[3][1] = 0.0f;
-			vertex_constants[3][2] = 0.0f;
-			vertex_constants[3][3] = 1.0f;
-			vertex_constants[4][0] = 1.0f;
-			vertex_constants[4][1] = 1.0f;
-			vertex_constants[4][2] = 0.0f;
-			vertex_constants[4][3] = 1.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-68,
-				vertex_constants,
-				5);
-
-			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-			pixel_shader.texture_modes = 1;
-			pixel_shader.combiner_count = 1;
-			pixel_shader.rgb_inputs[0] = 0x08040000;
-			pixel_shader.rgb_outputs[0] = 0xC0;
-			pixel_shader.alpha_inputs[0] = 0x18140000;
-			pixel_shader.alpha_outputs[0] = 0xC0;
-			pixel_shader.final_combiner_inputs_abcd = 0xC;
-			pixel_shader.final_combiner_inputs_efg = 0x1C00;
-			rasterizer_set_pixel_shader(&pixel_shader);
-
-			IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-			IDirect3DDevice8_SetVertexData4f(
-				global_d3d_device,
-				9,
-				0.4588f,
-				0.7294f,
-				1.0f,
-				1.0f);
-			half_scale = scale * 0.5f;
-			low = 0.5f - half_scale;
-			high = 0.5f + half_scale;
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, high, low);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.015625f, 1.046875f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, low, low);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 1.046875f, 1.046875f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, low, high);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 1.046875f, -1.015625f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, high, high);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.015625f, -1.015625f);
-			IDirect3DDevice8_End(global_d3d_device);
-
-			rasterizer_set_texture_bitmap_data(0, sweep_mask_bitmap);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_SRCBLEND,
-				D3DBLEND_ZERO);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_DESTBLEND,
-				D3DBLEND_SRCALPHA);
-
-			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-			pixel_shader.texture_modes = 1;
-			pixel_shader.combiner_count = 1;
-			pixel_shader.final_combiner_inputs_abcd = 8;
-			pixel_shader.final_combiner_inputs_efg = 0x1800;
-			rasterizer_set_pixel_shader(&pixel_shader);
-
-			IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-			IDirect3DDevice8_SetVertexData4f(
-				global_d3d_device,
-				9,
-				0.4f,
-				0.8f,
-				0.4f,
-				1.0f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, 1.0f, 0.0f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.015625f, 1.046875f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, 0.0f, 0.0f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 1.046875f, 1.046875f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, 0.0f, 1.0f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 1.046875f, -1.015625f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, 1.0f, 1.0f);
-			IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.015625f, -1.015625f);
-			IDirect3DDevice8_End(global_d3d_device);
-
-			rasterizer_set_target(
-				global_window_parameters.rasterizer_target,
-				FALSE,
-				FALSE,
-				FALSE,
-				TRUE);
-			rasterizer_set_target_as_texture(0, 4, FALSE);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
-			IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_BORDERCOLOR, 0);
-			IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, 0x901);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				D3DCOLORWRITEENABLE_RED |
-				D3DCOLORWRITEENABLE_GREEN |
-				D3DCOLORWRITEENABLE_BLUE);
-			SetRenderStateSmart(0x3B, TRUE);
-			SetRenderStateSmart(0x3E, TRUE);
-			SetRenderStateSmart(0x3F, 0x303);
-			SetRenderStateSmart(0x4A, 0x8006);
-			SetRenderStateSmart(0x3C, FALSE);
-			SetRenderStateSmart(0x7B, FALSE);
-			IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
-			rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
-
-			width = global_window_parameters.camera.viewport_bounds.x1 - global_window_parameters.camera.viewport_bounds.x0;
-			height = global_window_parameters.camera.viewport_bounds.y1 - global_window_parameters.camera.viewport_bounds.y0;
-			vertex_constants[0][0] = 2.0f / width;
-			vertex_constants[0][1] = 0.0f;
-			vertex_constants[0][2] = 0.0f;
-			vertex_constants[0][3] = -1.0f - 1.0f / width;
-			vertex_constants[1][0] = 0.0f;
-			vertex_constants[1][1] = -2.0f / height;
-			vertex_constants[1][2] = 0.0f;
-			vertex_constants[1][3] = 1.0f + 1.0f / height;
-			vertex_constants[2][0] = 0.0f;
-			vertex_constants[2][1] = 0.0f;
-			vertex_constants[2][2] = 0.0f;
-			vertex_constants[2][3] = 0.5f;
-			vertex_constants[3][0] = 0.0f;
-			vertex_constants[3][1] = 0.0f;
-			vertex_constants[3][2] = 0.0f;
-			vertex_constants[3][3] = 1.0f;
-			vertex_constants[4][0] = 1.0f;
-			vertex_constants[4][1] = 1.0f;
-			vertex_constants[4][2] = 0.0f;
-			vertex_constants[4][3] = 1.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-68,
-				vertex_constants,
-				5);
-
-			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-			pixel_shader.texture_modes = 1;
-			pixel_shader.combiner_count = 1;
-			pixel_shader.final_combiner_inputs_abcd = 8;
-			pixel_shader.final_combiner_inputs_efg = 0x1800;
-			rasterizer_set_pixel_shader(&pixel_shader);
-
-			radius = local_player_count() > 1 ? 32.0f : 42.0f;
-			IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-			IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 0);
-			IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				center->x - radius,
-				center->y - radius);
-			IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 0);
-			IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				center->x + radius,
-				center->y - radius);
-			IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 1);
-			IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				center->x + radius,
-				center->y + radius);
-			IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 1);
-			IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				center->x - radius,
-				center->y + radius);
-			IDirect3DDevice8_End(global_d3d_device);
-			return;
+			D3DCALL(success, IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device,
+				VSH_CONSTANTS__SCREENPROJ_OFFSET,
+				vsh_constants__screenproj,
+				VSH_CONSTANTS__SCREENPROJ_COUNT));
 		}
-	}
 
-	if (rasterizer_debug_options.draw_hud_motion_sensor && bss_00465e27)
+		memset(&pixel_shader, 0, sizeof(pixel_shader));
+		pixel_shader.PSTextureModes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+		pixel_shader.PSCombinerCount = PS_COMBINERCOUNT(1, PS_COMBINERCOUNT_MUX_LSB | PS_COMBINERCOUNT_SAME_C0 | PS_COMBINERCOUNT_SAME_C1);
+		pixel_shader.PSRGBInputs[0] = PS_COMBINERINPUTS(PS_REGISTER_T0, PS_REGISTER_V0, PS_REGISTER_ZERO, PS_REGISTER_ZERO);
+		pixel_shader.PSRGBOutputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_R0, PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+		pixel_shader.PSAlphaInputs[0] = PS_COMBINERINPUTS(PS_REGISTER_T0 | PS_CHANNEL_ALPHA, PS_REGISTER_V0 | PS_CHANNEL_ALPHA, PS_REGISTER_ZERO, PS_REGISTER_ZERO);
+		pixel_shader.PSAlphaOutputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_R0, PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+		pixel_shader.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_R0);
+		pixel_shader.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_R0 | PS_CHANNEL_ALPHA, PS_REGISTER_ZERO);
+		rasterizer_set_pixel_shader(&pixel_shader);
+
+		D3DCALL(success, IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData4f(global_d3d_device, D3DVSDE_TEXCOORD0, 0.4588f, 0.7294f, 1.f, 1.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, theta*0.5f + 0.5f, 0.5f - theta*0.5f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, minimum, maximum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 0.5f - theta*0.5f, 0.5f - theta*0.5f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, maximum, maximum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 0.5f - theta*0.5f, theta*0.5f + 0.5f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, maximum, minimum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, theta*0.5f + 0.5f, theta*0.5f + 0.5f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, minimum, minimum));
+		D3DCALL(success, IDirect3DDevice8_End(global_d3d_device));
+
+		rasterizer_set_texture_bitmap_data(0, sweep_mask_bitmap);
+		SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+		SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+		SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
+
+		memset(&pixel_shader, 0, sizeof(pixel_shader));
+		pixel_shader.PSTextureModes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+		pixel_shader.PSCombinerCount = PS_COMBINERCOUNT(1, PS_COMBINERCOUNT_MUX_LSB | PS_COMBINERCOUNT_SAME_C0 | PS_COMBINERCOUNT_SAME_C1);
+		pixel_shader.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_T0);
+		pixel_shader.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_T0 | PS_CHANNEL_ALPHA, PS_REGISTER_ZERO);
+		rasterizer_set_pixel_shader(&pixel_shader);
+
+		D3DCALL(success, IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData4f(global_d3d_device, D3DVSDE_TEXCOORD0, 0.4f, 0.8f, 0.4f, 1.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 1.f, 0.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, minimum, maximum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 0.f, 0.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, maximum, maximum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 0.f, 1.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, maximum, minimum));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, D3DVSDE_SPECULAR, 1.f, 1.f));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, minimum, minimum));
+		D3DCALL(success, IDirect3DDevice8_End(global_d3d_device));
+
+		rasterizer_set_target(global_window_parameters.rasterizer_target, 0, PIXEL32_FROM_ARGB(0, 0, 0, 0), FALSE, TRUE);
+		rasterizer_set_target_as_texture(0, _rasterizer_target_sun_glow_primary, 0);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		SetTextureStageStateSmart(0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		SetTextureStageStateSmart(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		SetTextureStageStateSmart(0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+		SetTextureStageStateSmart(0, D3DTSS_BORDERCOLOR, 0);
+
+		SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CCW);
+		SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+		SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+		SetRenderStateSmart(D3DRS_SRCBLEND, D3DBLEND_ONE);
+		SetRenderStateSmart(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+		SetRenderStateSmart(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZBIAS, 0);
+
+		rasterizer_set_vertex_shader_permutation(_vertex_shader_screen, _rasterizer_vertex_type_dynamic_screen, _screen_vertex_shader_permutation_screen);
+
+		{
+			short viewport_width = global_window_parameters.camera.viewport_bounds.x1 - global_window_parameters.camera.viewport_bounds.x0;
+			short viewport_height = global_window_parameters.camera.viewport_bounds.y1 - global_window_parameters.camera.viewport_bounds.y0;
+			real vsh_constants__screenproj[VSH_CONSTANTS__SCREENPROJ_COUNT][4] =
+			{
+				{2.f / viewport_width, 0.f, 0.f, -1.f - 1.f / viewport_width},
+				{0.f, -2.f / viewport_height, 0.f, 1.f / viewport_height + 1.f},
+				{0.f, 0.f, 0.f, 0.5f},
+				{0.f, 0.f, 0.f, 1.f},
+				{1.f, 1.f, 0.f, 1.f}
+			};
+
+			D3DCALL(success, IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device,
+				VSH_CONSTANTS__SCREENPROJ_OFFSET,
+				vsh_constants__screenproj,
+				VSH_CONSTANTS__SCREENPROJ_COUNT));
+		}
+
+		memset(&pixel_shader, 0, sizeof(pixel_shader));
+		pixel_shader.PSTextureModes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+		pixel_shader.PSCombinerCount = PS_COMBINERCOUNT(1, PS_COMBINERCOUNT_MUX_LSB | PS_COMBINERCOUNT_SAME_C0 | PS_COMBINERCOUNT_SAME_C1);
+		pixel_shader.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_T0);
+		pixel_shader.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_T0 | PS_CHANNEL_ALPHA, PS_REGISTER_ZERO);
+		rasterizer_set_pixel_shader(&pixel_shader);
+
+		size = (local_player_count() > 1) ? 32.f : 42.f;
+
+		D3DCALL(success, IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 0, 0));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, center_point->x - size, center_point->y - size));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 1, 0));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, center_point->x + size, center_point->y - size));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 1, 1));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, center_point->x + size, center_point->y + size));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2s(global_d3d_device, D3DVSDE_SPECULAR, 0, 1));
+		D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, center_point->x - size, center_point->y + size));
+		D3DCALL(success, IDirect3DDevice8_End(global_d3d_device));
+	}
+	else if (rasterizer_debug_options.draw_hud_motion_sensor && rasterizer_motion_sensor_begin_said_to_draw)
 	{
-		rasterizer_set_target(
-			global_window_parameters.rasterizer_target,
-			FALSE,
-			FALSE,
-			FALSE,
-			TRUE);
+		rasterizer_set_target(global_window_parameters.rasterizer_target, 0, PIXEL32_FROM_ARGB(0, 0, 0, 0), FALSE, TRUE);
 	}
 
 	return;
 }
-
-/* ---------- private code */

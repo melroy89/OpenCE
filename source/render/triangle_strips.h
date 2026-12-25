@@ -19,29 +19,19 @@ enum
 
 /* ---------- structures */
 
-struct triangle_strip_iterator
+struct triangle_strip_iterator	/* fake name */
 {
-	short strip_count;
+	short strip_count;	/* fake name */
 	short vertex_count;
-	word const *triangle_strip_vertex_indices;
-	boolean reverse_winding;
-	char signature;
+	short const *triangle_strip_vertex_indices;
+	boolean reverse_winding;	/* fake name */
+	byte signature;
 };
-
-typedef char triangle_strip_iterator_size_assert[(sizeof(struct triangle_strip_iterator) == 12) ? 1 : -1];
-typedef char triangle_strip_iterator_indices_offset_assert[(offsetof(struct triangle_strip_iterator, triangle_strip_vertex_indices) == 4) ? 1 : -1];
-typedef char triangle_strip_iterator_winding_offset_assert[(offsetof(struct triangle_strip_iterator, reverse_winding) == 8) ? 1 : -1];
-typedef char triangle_strip_iterator_signature_offset_assert[(offsetof(struct triangle_strip_iterator, signature) == 9) ? 1 : -1];
 
 /* ---------- prototypes/TRIANGLE_STRIPS.C */
 
-void triangle_strip_iterator_new(
-	struct triangle_strip_iterator *iterator,
-	word const *triangle_strip_vertex_indices,
-	short strip_count);
-boolean triangle_strip_iterator_get_triangle(
-	struct triangle_strip_iterator *iterator,
-	word *vertices);
+void triangle_strip_iterator_new(struct triangle_strip_iterator *iterator, short const *triangle_strip_vertex_indices, short strip_count);
+boolean triangle_strip_iterator_get_triangle(struct triangle_strip_iterator *iterator, short *vertices);
 
 /* ---------- globals */
 

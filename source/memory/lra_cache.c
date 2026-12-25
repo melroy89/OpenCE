@@ -1,142 +1,111 @@
 /*
 LRA_CACHE.C
-
-symbols in this file:
-0010B9D0 0020:
-	_lra_full (0000)
-0010B9F0 0010:
-	_lra_default_update_proc (0000)
-0010BA00 0010:
-	_lra_default_delete_proc (0000)
-0010BA10 0020:
-	_lra_block_delete (0000)
-0010BA30 0080:
-	_verify_lra_cache_block (0000)
-0010BAB0 0080:
-	_verify_lra_cache (0000)
-0010BB30 0120:
-	_lra_new (0000)
-0010BC50 0050:
-	_lra_dispose (0000)
-0010BCA0 0050:
-	_lra_flush (0000)
-0010BCF0 0060:
-	_lra_free (0000)
-0010BD50 0050:
-	_lra_lock (0000)
-0010BDA0 0050:
-	_lra_unlock (0000)
-0010BDF0 0020:
-	_lra_block_offset (0000)
-0010BE10 0190:
-	_lra_allocate (0000)
-0027DC64 0031:
-	??_C@_0DB@HDJOAIKJ@lra?5cache?5?$CFs?5?$EA?$CFp?5block?5?$EA?$CFp?5appea@ (0000)
-0027DC98 0022:
-	??_C@_0CC@HHIPALBL@c?3?2halo?2SOURCE?2memory?2lra_cache?4@ (0000)
-0027DCBC 0027:
-	??_C@_0CH@KNCLMCKO@lra?5cache?5?$CFs?5?$EA?$CFp?5appears?5to?5be?5c@ (0000)
-0027DCE4 0006:
-	??_C@_05BDNCCAMC@cache?$AA@ (0000)
-0027DCEC 0018:
-	??_C@_0BI@IEDIFNJK@?$CB?$CI?$CIlong?$CJbase_address?$CG3?$CJ?$AA@ (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-
-#include "memory/lra_cache.h"
+#include "lra_cache.h"
 
 /* ---------- constants */
 
+enum
+{
+	LRA_CACHE_SIGNATURE = 'lrac', /* fake name */
+	LRA_BLOCK_SIGNATURE = 'Ablh', /* fake name */
+};
+
+enum
+{
+	_lra_block_locked_bit = 0, /* fake name */
+	_lra_block_purged_bit, /* fake name */
+	NUMBER_OF_LRA_BLOCK_FLAGS /* fake name */
+};
+
 /* ---------- macros */
+
+#define lra_block_get(pointer) ((struct lra_block *)(pointer) - 1) /* fake name */
 
 /* ---------- structures */
 
+struct lra_block /* fake name */
+{
+	void **reference; /* fake name */
+	unsigned long signature; /* fake name */
+	long size; /* fake name */
+	struct lra_block *next_block; /* fake name */
+};
+
+struct lra_cache
+{
+	char name[32];
+	long size;
+	byte *base_address;
+	boolean allocated_base_address; /* fake name */
+	struct lra_block *last_block; /* fake name */
+	lra_new_block_proc new_block_proc; /* fake name */
+	lra_purge_block_proc purge_block_proc; /* fake name */
+	unsigned long signature; /* fake name */
+};
+
 /* ---------- prototypes */
 
-static void lra_default_update_proc(
-	long *address,
-	long new_address);
-static void lra_default_delete_proc(
-	long *address);
-static void lra_block_delete(
-	struct lra_block *block,
-	struct lra_cache *cache);
-static void verify_lra_cache_block(
-	struct lra_block *block,
-	struct lra_cache *cache);
-static void verify_lra_cache(
-	struct lra_cache *cache);
-static long lra_block_offset(
-	struct lra_cache *cache,
-	struct lra_block *block);
-
-/* ---------- globals */
+static void lra_default_new_block_proc(void **reference, void *data);
+static void lra_default_purge_block_proc(void **reference);
+static void lra_purge_block(struct lra_cache *cache, struct lra_block *block);
+static long get_cache_block_offset(struct lra_cache *cache, struct lra_block *block);
+static void verify_lra_cache_block(struct lra_cache *cache, struct lra_block *block);
+static void verify_lra_cache(struct lra_cache *cache);
 
 /* ---------- public code */
 
-long lra_full(
-	struct lra_cache *cache)
-{
-	if (cache->last_block && cache->last_block->next)
-	{
-		return TRUE;
-	}
-
-	return FALSE;
-}
-
 struct lra_cache *lra_new(
-	char const *name,
+	char *name,
 	long size,
-	lra_update_proc update_proc,
-	lra_delete_proc delete_proc,
+	lra_new_block_proc new_block_proc,
+	lra_purge_block_proc purge_block_proc,
 	void *base_address)
 {
-	struct lra_cache *cache = match_malloc("c:\\halo\\SOURCE\\memory\\lra_cache.c", 86, sizeof(struct lra_cache));
+	struct lra_cache *cache = (struct lra_cache *)match_malloc("c:\\halo\\SOURCE\\memory\\lra_cache.c", 86, sizeof(*cache));
 
 	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 88, size>=0);
 
-	if (!update_proc || !delete_proc)
+	if (!new_block_proc || !purge_block_proc)
 	{
-		update_proc = lra_default_update_proc;
-		delete_proc = lra_default_delete_proc;
+		new_block_proc = lra_default_new_block_proc;
+		purge_block_proc = lra_default_purge_block_proc;
 	}
 
 	if (cache)
 	{
-		boolean malloced = FALSE;
+		boolean allocated_base_address = FALSE;
 
 		if (!base_address)
 		{
 			base_address = match_malloc("c:\\halo\\SOURCE\\memory\\lra_cache.c", 102, size);
-			malloced = TRUE;
+			allocated_base_address = TRUE;
 		}
 
 		if (base_address)
 		{
 			match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 107, !((long)base_address&3));
 
-			csmemset(cache, 0, sizeof(struct lra_cache));
-			csstrncpy(cache->name, name, MAXIMUM_LRA_CACHE_NAME_LENGTH);
-			cache->name[MAXIMUM_LRA_CACHE_NAME_LENGTH] = 0;
+			memset(cache, 0, sizeof(*cache));
+			strncpy(cache->name, name, sizeof(cache->name) - 1);
+			cache->name[sizeof(cache->name) - 1] = 0;
 			cache->size = size;
-			cache->base_address = base_address;
+			cache->base_address = (byte *)base_address;
 			cache->last_block = NULL;
 			cache->signature = LRA_CACHE_SIGNATURE;
-			cache->malloced = malloced;
-			cache->delete_proc = delete_proc;
-			cache->update_proc = update_proc;
-
+			cache->allocated_base_address = allocated_base_address;
+			cache->purge_block_proc = purge_block_proc;
+			cache->new_block_proc = new_block_proc;
 			verify_lra_cache(cache);
 		}
 		else
 		{
 			match_free("c:\\halo\\SOURCE\\memory\\lra_cache.c", 126, cache);
-
-			return NULL;
+			cache = NULL;
 		}
 	}
 
@@ -148,7 +117,7 @@ void lra_dispose(
 {
 	verify_lra_cache(cache);
 
-	if (cache->malloced)
+	if (cache->allocated_base_address)
 	{
 		match_free("c:\\halo\\SOURCE\\memory\\lra_cache.c", 140, cache->base_address);
 	}
@@ -163,13 +132,13 @@ void lra_flush(
 {
 	verify_lra_cache(cache);
 
-	if (cache->last_block && cache->base_address)
+	if (cache->last_block)
 	{
 		struct lra_block *block;
 
-		for (block = (struct lra_block *)cache->base_address; block; block = block->next)
+		for (block = (struct lra_block *)cache->base_address; block; block = block->next_block)
 		{
-			lra_block_delete(block, cache);
+			lra_purge_block(cache, block);
 		}
 	}
 
@@ -178,134 +147,91 @@ void lra_flush(
 	return;
 }
 
-void lra_free(
-	struct lra_cache *cache,
-	void *pointer)
+boolean lra_full(
+	struct lra_cache *cache)
 {
-	struct lra_block *block = (struct lra_block *)((char *)pointer - sizeof(struct lra_block));
-
-	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 282, pointer);
-
-	verify_lra_cache(cache);
-	verify_lra_cache_block(block, cache);
-	lra_block_delete(block, cache);
-
-	return;
-}
-
-void lra_lock(
-	struct lra_cache *cache,
-	void *pointer)
-{
-	struct lra_block *block = (struct lra_block *)((char *)pointer - sizeof(struct lra_block));
-
-	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 298, pointer);
-
-	verify_lra_cache(cache);
-	verify_lra_cache_block(block, cache);
-
-	block->signature |= FLAG(_lra_block_locked_bit);
-
-	return;
-}
-
-void lra_unlock(
-	struct lra_cache *cache,
-	void *pointer)
-{
-	struct lra_block *block = (struct lra_block *)((char *)pointer - sizeof(struct lra_block));
-
-	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 314, pointer);
-
-	verify_lra_cache(cache);
-	verify_lra_cache_block(block, cache);
-
-	block->signature &= ~FLAG(_lra_block_locked_bit);
-
-	return;
+	return cache->last_block && cache->last_block->next_block;
 }
 
 void *lra_allocate(
 	struct lra_cache *cache,
 	long size,
-	long *address)
+	void **reference)
 {
 	void *result = NULL;
 
 	verify_lra_cache(cache);
 
 	size += sizeof(struct lra_block);
-	size = (size&3) ? (size|3)+1 : size;
+
+	if (size & 3)
+	{
+		size = (size | 3) + 1;
+	}
 
 	if (size>=0 && size<=cache->size)
 	{
-		struct lra_block *last_block = cache->last_block;
-		struct lra_block *next_block = last_block ? last_block->next : NULL;
-		struct lra_block *first_deleted_block = NULL;
-		short number_of_passes = 0;
+		struct lra_block *previous_block = cache->last_block;
+		struct lra_block *next_block = previous_block ? previous_block->next_block : NULL;
+		struct lra_block *first_purge_block = NULL;
+		short wrap_count = 0;
 
 		do
 		{
-			long write_offset = last_block ? lra_block_offset(cache, last_block)+last_block->size : 0;
+			long free_offset = previous_block ? get_cache_block_offset(cache, previous_block) + previous_block->size : 0;
 
 			if (next_block)
 			{
-				verify_lra_cache_block(next_block, cache);
-
-				if (write_offset+size>lra_block_offset(cache, next_block))
-				{
-					if (TEST_FLAG(next_block->signature, _lra_block_locked_bit))
-					{
-						last_block = next_block;
-						next_block = next_block->next;
-						first_deleted_block = NULL;
-					}
-					else
-					{
-						if (!first_deleted_block)
-						{
-							first_deleted_block = next_block;
-						}
-						next_block = next_block->next;
-					}
-
-					continue;
-				}
+				verify_lra_cache_block(cache, next_block);
 			}
 
-			if (write_offset+size>cache->size)
+			if (next_block && free_offset + size>get_cache_block_offset(cache, next_block))
+			{
+				if (TEST_FLAG(next_block->signature, _lra_block_locked_bit))
+				{
+					first_purge_block = NULL;
+					previous_block = next_block;
+				}
+				else if (!first_purge_block)
+				{
+					first_purge_block = next_block;
+				}
+
+				next_block = next_block->next_block;
+			}
+			else if (free_offset + size>cache->size)
 			{
 				next_block = (struct lra_block *)cache->base_address;
-				last_block = NULL;
-				first_deleted_block = NULL;
+				first_purge_block = previous_block = NULL;
 
-				if (number_of_passes++)
+				if (wrap_count++)
 				{
 					break;
 				}
 			}
 			else
 			{
+				struct lra_block *purge_block;
 				struct lra_block *block;
 
-				for (block = first_deleted_block; block && block!=next_block; block = block->next)
+				for (purge_block = first_purge_block; purge_block && purge_block!=next_block; purge_block = purge_block->next_block)
 				{
-					lra_block_delete(block, cache);
+					lra_purge_block(cache, purge_block);
 				}
 
-				block = (struct lra_block *)((char *)cache->base_address + write_offset);
-				block->size = size;
+				block = (struct lra_block *)(cache->base_address + free_offset);
 				block->signature = LRA_BLOCK_SIGNATURE;
-				block->address = address;
-				block->next = next_block;
+				block->size = size;
+				block->reference = reference;
+				block->next_block = next_block;
+				result = block + 1;
+				cache->new_block_proc(reference, result);
 
-				result = (char *)block + sizeof(struct lra_block);
-				cache->update_proc(address, (long)result);
-
-				if (last_block)
+				if (previous_block)
 				{
-					last_block->next = block;
+					previous_block->next_block = block;
 				}
+
 				cache->last_block = block;
 			}
 		}
@@ -315,54 +241,117 @@ void *lra_allocate(
 	return result;
 }
 
+void lra_free(
+	struct lra_cache *cache,
+	void *pointer)
+{
+	struct lra_block *block = lra_block_get(pointer);
+
+	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 282, pointer);
+
+	verify_lra_cache(cache);
+	verify_lra_cache_block(cache, block);
+	lra_purge_block(cache, block);
+
+	return;
+}
+
+void lra_lock(
+	struct lra_cache *cache,
+	void *pointer)
+{
+	struct lra_block *block = lra_block_get(pointer);
+
+	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 298, pointer);
+
+	verify_lra_cache(cache);
+	verify_lra_cache_block(cache, block);
+	SET_FLAG(block->signature, _lra_block_locked_bit, TRUE);
+
+	return;
+}
+
+void lra_unlock(
+	struct lra_cache *cache,
+	void *pointer)
+{
+	struct lra_block *block = lra_block_get(pointer);
+
+	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 314, pointer);
+
+	verify_lra_cache(cache);
+	verify_lra_cache_block(cache, block);
+	SET_FLAG(block->signature, _lra_block_locked_bit, FALSE);
+
+	return;
+}
+
 /* ---------- private code */
 
-static void lra_default_update_proc(
-	long *address,
-	long new_address)
+static void lra_default_new_block_proc(
+	void **reference,
+	void *data)
 {
-	*address = new_address;
+	*reference = data;
 
 	return;
 }
 
-static void lra_default_delete_proc(
-	long *address)
+static void lra_default_purge_block_proc(
+	void **reference)
 {
-	*address = 0;
+	*reference = NULL;
 
 	return;
 }
 
-static void lra_block_delete(
-	struct lra_block *block,
-	struct lra_cache *cache)
+static void lra_purge_block(
+	struct lra_cache *cache,
+	struct lra_block *block)
 {
-	if (!TEST_FLAG(block->signature, _lra_block_deleted_bit))
+	if (!TEST_FLAG(block->signature, _lra_block_purged_bit))
 	{
-		cache->delete_proc(block->address);
-		block->signature = (block->signature&~FLAG(_lra_block_locked_bit))|FLAG(_lra_block_deleted_bit);
+		cache->purge_block_proc(block->reference);
+		SET_FLAG(block->signature, _lra_block_locked_bit, FALSE);
+		SET_FLAG(block->signature, _lra_block_purged_bit, TRUE);
 	}
 
 	return;
 }
 
-static void verify_lra_cache_block(
-	struct lra_block *block,
-	struct lra_cache *cache)
+static long get_cache_block_offset(
+	struct lra_cache *cache,
+	struct lra_block *block)
 {
-	long block_offset;
+	verify_lra_cache_block(cache, block);
 
-	match_vassert(
-		"c:\\halo\\SOURCE\\memory\\lra_cache.c",
-		398,
-		(block->signature&~(FLAG(_lra_block_locked_bit)|FLAG(_lra_block_deleted_bit)))==LRA_BLOCK_SIGNATURE &&
-			block->size>=0 && block->size<cache->size &&
-			(block_offset=(char *)block-(char *)cache->base_address)>=0 &&
-			block->size+block_offset<=cache->size &&
-			(block_offset=(block->next ? (char *)block->next-(char *)cache->base_address : 0))>=0 &&
-			(unsigned long)(block_offset+sizeof(struct lra_block))<=(unsigned long)cache->size,
-		csprintf(temporary, "lra cache %s @%p block @%p appears to be corrupt", cache->name, cache, block));
+	return (byte *)block - cache->base_address;
+}
+
+static void verify_lra_cache_block(
+	struct lra_cache *cache,
+	struct lra_block *block)
+{
+	boolean valid = FALSE;
+
+	if ((block->signature & ~MASK(NUMBER_OF_LRA_BLOCK_FLAGS))==LRA_BLOCK_SIGNATURE &&
+		block->size>=0 &&
+		block->size<cache->size)
+	{
+		long offset = (byte *)block - cache->base_address;
+
+		if (offset>=0 && offset + block->size<=cache->size)
+		{
+			long next_offset = block->next_block ? (byte *)block->next_block - cache->base_address : 0;
+
+			if (next_offset>=0 && next_offset + sizeof(*block)<=cache->size)
+			{
+				valid = TRUE;
+			}
+		}
+	}
+
+	match_vassert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 398, valid, csprintf(temporary, "lra cache %s @%p block @%p appears to be corrupt", cache->name, cache, block));
 
 	return;
 }
@@ -370,30 +359,21 @@ static void verify_lra_cache_block(
 static void verify_lra_cache(
 	struct lra_cache *cache)
 {
-	struct lra_block *last_block;
+	boolean valid = FALSE;
 
 	match_assert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 408, cache);
 
-	match_vassert(
-		"c:\\halo\\SOURCE\\memory\\lra_cache.c",
-		418,
-		cache->signature==LRA_CACHE_SIGNATURE && cache->base_address && cache->size>=0,
-		csprintf(temporary, "lra cache %s @%p appears to be corrupt", cache->name, cache));
-
-	last_block = cache->last_block;
-	if (last_block)
+	if (cache->signature==LRA_CACHE_SIGNATURE && cache->base_address && cache->size>=0)
 	{
-		verify_lra_cache_block(last_block, cache);
+		valid = TRUE;
+	}
+
+	match_vassert("c:\\halo\\SOURCE\\memory\\lra_cache.c", 418, valid, csprintf(temporary, "lra cache %s @%p appears to be corrupt", cache->name, cache));
+
+	if (cache->last_block)
+	{
+		verify_lra_cache_block(cache, cache->last_block);
 	}
 
 	return;
-}
-
-static long lra_block_offset(
-	struct lra_cache *cache,
-	struct lra_block *block)
-{
-	verify_lra_cache_block(block, cache);
-
-	return (long)((char *)block - (char *)cache->base_address);
 }

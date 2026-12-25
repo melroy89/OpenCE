@@ -1,21 +1,16 @@
 /*
 ACTOR_TYPE_GRUNT.C
-
-symbols in this file:
-00026E90 0290:
-	_grunt_decide_action (0000)
-0024643C 0006:
-	??_C@_05INCFNIGH@grunt?$AA@ (0000)
-002B6B84 0020:
-	_actor_type_grunt (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-#include "actions.h"
 #include "actors.h"
+#include "ai_debug.h"
+#include "encounters.h"
+#include "props.h"
 #include "actor_types.h"
+#include "units.h"
 
 /* ---------- constants */
 
@@ -25,42 +20,38 @@ symbols in this file:
 
 /* ---------- prototypes */
 
-void grunt_decide_action(
-	long actor_index);
+void grunt_decide_action(long actor_index);
 
 /* ---------- globals */
 
-/* The target .data section is four-byte aligned; XDK 3911 otherwise emits eight. */
-__declspec(align(4)) struct actor_type_definition actor_type_grunt=
+struct actor_type_definition actor_type_grunt =
 {
 	"grunt",
-	4,
-	0,
-	0,
-	0,
-	0,
+	_race_covenant,
+	_actor_pursuit_always,
+	_actor_pursuit_always,
+	_actor_pursuit_always,
 	FALSE,
-	{ 0, 0 },
+	FALSE,
 	NULL,
 	grunt_decide_action,
 	NULL,
-	NULL,
+	NULL
 };
 
 /* ---------- public code */
 
-/* ---------- private code */
-
 void grunt_decide_action(
 	long actor_index)
 {
-	struct actor_datum *actor= actor_get(actor_index);
-	boolean nearby_elite= actor->situation.area_friends_by_type[_actor_elite]>0;
-	boolean nearby_elite_close= actor->situation.close_friends_by_type[_actor_elite]>0;
+	struct actor_datum *actor = actor_get(actor_index);
+	boolean enforced_calm = actor->situation.area_friends_by_type[_actor_elite] > 0;
+	boolean close_elite_friends = actor->situation.close_friends_by_type[_actor_elite] > 0;
 
 	actor_action_handle_initial_action(actor_index);
 	actor_action_handle_pending_command_list(actor_index);
-	actor_action_handle_surprise(actor_index, TRUE);
+	actor_action_handle_surprise(actor_index, _actor_surprise_unprepared_enemy_shooting);
+
 	if (!actor_action_deny_transition(actor_index))
 	{
 		actor_action_handle_panic_from_surprise(actor_index);
@@ -68,7 +59,7 @@ void grunt_decide_action(
 		actor_action_handle_panic_from_attached_projectiles(actor_index);
 		actor_action_handle_panic_from_attached_melee_attackers(actor_index);
 		actor_action_handle_panic_from_burning_to_death(actor_index);
-		actor_action_handle_panic_transition(actor_index, TRUE, nearby_elite, 7);
+		actor_action_handle_panic_transition(actor_index, _actor_panic_damage, enforced_calm, _actor_panic_surprise);
 		actor_action_handle_combat_transition(actor_index);
 		actor_action_handle_vehicle_entry(actor_index);
 		actor_action_handle_vehicle_exit(actor_index);
@@ -80,76 +71,65 @@ void grunt_decide_action(
 	{
 	case _actor_action_fight:
 	case _actor_action_charge:
-		if (actor_action_handle_combat_status(actor_index, TRUE, FALSE) ||
-			actor_action_handle_combat_failure(actor_index))
+		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
 		{
-			return;
+			if (!actor_action_handle_combat_failure(actor_index))
+			{
+				actor_action_handle_evasion(actor_index);
+			}
 		}
-		actor_action_handle_evasion(actor_index);
-		return;
-
+		break;
 	case _actor_action_guard:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_guarding(actor_index, _actor_action_fight, 6),
-			FALSE);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_guarding(actor_index, _actor_combat_status_definite, _actor_combat_status_dangerous), FALSE);
+		break;
 	case _actor_action_flee:
-		if (nearby_elite_close && actor->state.action_data.flee.panic_type>0 &&
-			!action_flee_blind_panic(actor->state.action_data.flee.panic_type))
+		if (close_elite_friends && actor->state.action_data.flee.panic_type > _actor_panic_none && !action_flee_blind_panic(actor->state.action_data.flee.panic_type))
 		{
-			actor->state.action_data.flee.done_fleeing= TRUE;
+			actor->state.action_data.flee.done_fleeing = TRUE;
 		}
+
 		if (actor->state.action_data.flee.unable_to_flee)
 		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
-			return;
 		}
-		if (actor_action_handle_done_fleeing(actor_index) ||
-			actor->state.action_data.flee.panic_type!=0 ||
-			actor->state.combat_status<5)
+		else if (!actor_action_handle_done_fleeing(actor_index))
 		{
-			return;
+			if (actor->state.action_data.flee.panic_type == _actor_panic_none && actor->state.combat_status >= _actor_combat_status_clear_los)
+			{
+				actor_action_consider_grenade(actor_index);
+			}
 		}
-		actor_action_consider_grenade(actor_index);
-		return;
-
+		break;
 	case _actor_action_uncover:
 	case _actor_action_search:
 	case _actor_action_wait:
 		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
+		{
 			actor_action_handle_exit_pursuit(actor_index);
-		return;
-
+		}
+		break;
 	case _actor_action_vehicle:
-		if (actor->state.action_data.vehicle.vehicle_entry_done ||
-			actor->state.action_data.vehicle.vehicle_entry_failed)
+		if (actor->state.action_data.vehicle.vehicle_entry_done || actor->state.action_data.vehicle.vehicle_entry_failed)
 		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
 		}
-		return;
-
+		break;
 	case _actor_action_obey:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor->state.action_data.obey.initiative,
-			actor->state.action_data.obey.finished);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor->state.action_data.obey.initiative, actor->state.action_data.obey.finished);
+		break;
 	case _actor_action_converse:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_conversing(actor_index),
-			actor->state.action_data.converse.failed ||
-				actor->external_orders.conversation_index==NONE);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_conversing(actor_index),
+			actor->state.action_data.converse.failed || actor->external_orders.conversation_index == NONE);
+		break;
 	case _actor_action_avoid:
-		if (actor->danger_zone.danger_type==0)
+		if (actor->danger_zone.danger_type == _actor_danger_zone_none)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
-		return;
+		}
+		break;
 	}
 
 	return;
 }
+
+/* ---------- private code */

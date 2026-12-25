@@ -1,160 +1,59 @@
 /*
 RENDER_OBJECTS.C
-
-symbols in this file:
-0017A740 00a0:
-	_object_get_render_bounding_sphere (0000)
-0017A7E0 0040:
-	_render_objects_initialize (0000)
-0017A820 0010:
-	_render_objects_initialize_for_new_map (0000)
-0017A830 0020:
-	_render_objects_dispose_from_old_map (0000)
-0017A850 0010:
-	_render_objects_dispose (0000)
-0017A860 0070:
-	_code_0017a860 (0000)
-0017A8D0 00b0:
-	_code_0017a8d0 (0000)
-0017A980 0060:
-	_code_0017a980 (0000)
-0017A9E0 0480:
-	_code_0017a9e0 (0000)
-0017AE60 00a0:
-	_code_0017ae60 (0000)
-0017AF00 00d0:
-	_code_0017af00 (0000)
-0017AFD0 00b0:
-	_code_0017afd0 (0000)
-0017B080 0100:
-	_code_0017b080 (0000)
-0017B180 0060:
-	_code_0017b180 (0000)
-0017B1E0 02d0:
-	_code_0017b1e0 (0000)
-0017B4B0 0320:
-	_code_0017b4b0 (0000)
-0017B7D0 0130:
-	_code_0017b7d0 (0000)
-0017B900 0050:
-	_object_get_cached_render_lighting (0000)
-0017B950 0270:
-	_code_0017b950 (0000)
-0017BBC0 0030:
-	_code_0017bbc0 (0000)
-0017BBF0 00c0:
-	_render_objects (0000)
-0017BCB0 0070:
-	_render_object_shadows (0000)
-0029FEB0 0016:
-	??_C@_0BG@FKOKPMPP@render_object_shadows?$AA@ (0000)
-0029FEC8 000f:
-	??_C@_0P@LMDLJPAO@render_objects?$AA@ (0000)
-0029FED8 001c:
-	??_C@_0BM@HFAFBIOC@cached_object_render_states?$AA@ (0000)
-0029FEF4 0027:
-	??_C@_0CH@NBGGJMPB@c?3?2halo?2SOURCE?2render?2render_obj@ (0000)
-0029FF1C 001c:
-	??_C@_0BM@GFBNGBOK@cached?5object?5render?5states?$AA@ (0000)
-0029FF38 0023:
-	??_C@_0CD@FKDHABCL@MAXIMUM_RENDERED_OBJECTS?5exceede@ (0000)
-0029FF5C 000c:
-	??_C@_0M@EIIDIBKF@inactive?5?$CFs?$AA@ (0000)
-0029FF68 0022:
-	??_C@_0CC@IDEANNOJ@?$CD?$CD?$CD?5ERROR?5invalid?5modifier?5shade@ (0000)
-0029FF8C 000f:
-	??_C@_0P@POPICHFJ@data?9?$DOlighting?$AA@ (0000)
-0029FF9C 0014:
-	??_C@_0BE@MCONOJLA@parent_model_effect?$AA@ (0000)
-0029FFB0 0091:
-	??_C@_0JB@OHAJFPFN@state?9?$DOlighting?4point_light_indi@ (0000)
-002A0044 002f:
-	??_C@_0CP@MCHIMIAE@state?9?$DOdesired_lighting?4distant_@ (0000)
-002A0074 0004:
-	__real@4111745c (0000)
-002A0078 0004:
-	__real@3e428f5c (0000)
-0030D588 0bf8:
-	_render_shadows (0000)
-004C0078 047e:
-	_bss_004c0078 (0000)
-	_debug_inactive_objects (047c)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-#include "cseries/errors.h"
-#include "cseries/profile.h"
-#include "memory/data.h"
-#include "math/real_math.h"
-#include "bitmaps/bitmaps.h"
-#include "render/render.h"
-#include "camera/camera_scripting.h"
-#include "editor/editor_stubs.h"
-#include "rasterizer/rasterizer.h"
-#include "render/render_cameras_internal.h"
-#include "render/render_debug.h"
-#include "objects/objects.h"
-#include "objects/object_definitions.h"
-#include "objects/object_lights.h"
-#include "objects/object_lights_rendering.h"
-#include "objects/widgets/widgets.h"
-#include "units/units.h"
-#include "models/models.h"
-#include "shaders/shader_definitions.h"
-#include "shaders/shaders.h"
-#include "game/players.h"
-#include "interface/first_person_weapons.h"
-#include "camera/director.h"
-#include "cutscene/cinematics.h"
-#include "tag_files/tag_files.h"
-#include "saved games/game_state.h"
-#include "rasterizer/rasterizer_console_vars.h"
-#include "rasterizer/rasterizer_model_types.h"
+#include "render.h"
+#include "render_debug.h"
+#include "collision_bsp.h"
+#include "network_game_globals.h"
+#include "units.h"
+#include "rasterizer.h"
+#include "players.h"
+#include "console.h"
+#include "rasterizer_console_vars.h"
+#include "game_state.h"
+#include "shaders.h"
+#include "director.h"
+#include "structures.h"
+#include "structure_render.h"
+#include "editor_stubs.h"
+#include "object_lights.h"
+#include "object_types.h"
+#include "cinematics.h"
+#include "devices.h"
+#include "physics.h"
+#include "first_person_weapons.h"
+#include "widgets.h"
+#include "camera_scripting.h"
 
 /* ---------- constants */
 
 enum
 {
-	MAXIMUM_CACHED_OBJECT_RENDER_STATES = 256,
-	NUMBER_OF_SHADOW_VOLUME_PLANES = 6,
-	MAXIMUM_OBJECT_RENDER_STATE_AGE = 1000,
-	OBJECT_RENDER_STATE_LARGE_INTERVAL = 3,
-	OBJECT_RENDER_STATE_SMALL_INTERVAL = 10,
+	MAXIMUM_CACHED_OBJECT_RENDER_STATES = 256,	/* fake name */
+	OBJECT_RENDER_STATE_LARGE_INTERVAL = 3,		/* fake name */
+	OBJECT_RENDER_STATE_SMALL_INTERVAL = 10,	/* fake name */
 };
 
-enum
-{
-	_render_model_effect_type_none = 0,
-	_render_model_effect_type_active_camouflage,
-	_render_model_effect_type_modifier,
-};
-
-enum
-{
-	_render_model_shadow_bit = 1,
-	_render_model_no_planar_fog_bit,
-};
-
-enum
-{
-	_render_planar_fog_mode_normal = 1,
-};
-
-#define OBJECT_RENDER_STATE_LARGE_PIXELS 400.f
-#define OBJECT_RENDER_STATE_SMALL_PIXELS 100.f
-
-#define OBJECT_SHADOW_MINIMUM_PIXELS 30.f
-#define OBJECT_SHADOW_MINIMUM_DARKNESS 0.19f
-
-#define OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA 0.03f
-#define OBJECT_LIGHTING_MAXIMUM_SHADOW_VECTOR_DELTA 0.012f
+#define OBJECT_RENDER_STATE_LARGE_PIXELS 400.f				/* fake name */
+#define OBJECT_RENDER_STATE_SMALL_PIXELS 100.f				/* fake name */
+#define MAXIMUM_OBJECT_RENDER_STATE_AGE 1000.f				/* fake name */
+#define OBJECT_LIGHTING_MAXIMUM_DELTA 0.03f					/* fake name */
+#define OBJECT_SHADOW_LEVEL_OF_DETAIL_SCALE 0.3f			/* fake name */
+#define OBJECT_SHADOW_MINIMUM_PIXELS 30.f					/* fake name */
+#define OBJECT_SHADOW_FADE_PIXELS 15.f						/* fake name */
+#define OBJECT_SHADOW_MINIMUM_DARKNESS 0.19f				/* fake name */
+#define OBJECT_SHADOW_MAXIMUM_DARKNESS 0.3f					/* fake name */
+#define OBJECT_SHADOW_LENGTH_SCALE 4.f						/* fake name */
+#define OBJECT_SHADOW_OFFSET_SCALE 0.5f						/* fake name */
+#define INACTIVE_OBJECT_TEXT_HEIGHT 0.2f					/* fake name */
 
 /* ---------- macros */
 
-#define object_render_state_get(index) \
-	((struct object_render_state *)datum_get(cached_object_render_states, (index)))
+#define object_render_state_get(index) ((struct object_render_state *)datum_get(cached_object_render_states, (index)))	/* fake name */
 
 /* ---------- structures */
 
@@ -164,115 +63,70 @@ struct object_render_data
 	struct render_lighting *lighting;
 	boolean shadow;
 	boolean no_planar_fog;
-	word pad;
 	real_matrix4x3 shadow_matrix;
 	real shadow_bounding_radius;
-	long unused44;
+	long rasterizer_bitmap_cookie;
 };
 
 struct object_render_state
 {
-	struct datum_header header;
+	short identifier;
+	word pad;
 	long object_index;
 	long refresh_frame_index;
 	long render_scene_index;
 	long render_frame_index;
 	struct render_lighting lighting;
 	struct render_lighting desired_lighting;
-	real level_of_detail_pixels;
+	real lod_pixels;
 };
 
 struct render_object_globals
 {
 	short rendered_object_count;
-	word pad;
 	long rendered_object_indices[MAXIMUM_RENDERED_OBJECTS];
 };
 
-typedef char render_model_effect_size_assert[
-	sizeof(struct render_model_effect) == 0x28 ? 1 : -1];
-typedef char object_render_data_size_assert[
-	sizeof(struct object_render_data) == 0x48 ? 1 : -1];
-typedef char object_render_state_size_assert[
-	sizeof(struct object_render_state) == 0x100 ? 1 : -1];
-typedef char render_object_globals_size_assert[
-	sizeof(struct render_object_globals) == 0x404 ? 1 : -1];
-
 /* ---------- prototypes */
 
-static boolean object_is_first_person_camera(
-	long object_index);
-static void find_rendered_objects(
-	void);
-static real object_get_level_of_detail_pixels(
-	long object_index);
-static void render_object_list(
-	struct object_render_data *data,
-	struct render_model_effect const *parent_model_effect,
-	long object_index);
-static void interpolate_real_rgb_color(
-	union real_rgb_color *color,
-	union real_rgb_color const *desired_color,
-	real maximum_delta);
-static void interpolate_real_argb_color(
-	union real_argb_color *color,
-	union real_argb_color const *desired_color,
-	real maximum_delta);
-static void interpolate_normal(
-	real_vector3d *normal,
-	real_vector3d const *desired_normal,
-	real maximum_delta);
-static boolean render_object_shadow_begin(
-	struct object_render_data *data,
-	real level_of_detail);
-static void shadow_volume_plane_pair(
-	real_vector3d const *normal,
-	real_point3d const *point,
-	real_plane3d *plane,
-	real_plane3d *opposite_plane);
-static void render_object_shadow_end(
-	struct object_render_data *data);
-static void object_render_state_refresh(
-	long render_state_index,
-	long object_index,
-	real level_of_detail_pixels,
-	boolean rebuild);
-static long object_get_cached_render_state(
-	long object_index,
-	real level_of_detail_pixels);
-static void render_object(
-	struct object_render_data *data);
-static void process_rendered_objects(
-	struct object_render_data *data);
-
-short structure_visibility_find_objects(
-	long *object_indices,
-	short maximum_object_count,
-	long (*get_first_object_function)(long *reference_index, short cluster_index),
-	long (*get_next_object_function)(long *reference_index),
-	void (*get_bounding_sphere_function)(long object_index, real_point3d *center, real *radius),
-	boolean (*unmarked_function)(long object_index),
-	boolean (*mark_function)(long object_index));
-
-extern boolean debug_objects;
-extern short debug_rasterizer_light_count;
+static boolean object_is_first_person_camera(long object_index);
+static void find_rendered_objects(void);
+static void process_rendered_objects(struct object_render_data *data);
+static void render_object(struct object_render_data *data);
+static void render_object_list(struct object_render_data *data, struct render_model_effect *parent_model_effect, long object_index);
+static long object_get_cached_render_state(long object_index, real level_of_detail_pixels);
+static void object_render_state_refresh(long cache_index, long object_index, real level_of_detail_pixels, boolean dirty);
+static void interpolate_real_rgb_color(real_rgb_color *current, real_rgb_color *desired, real maximum_speed);
+static void interpolate_real_argb_color(real_argb_color *current, real_argb_color *desired, real maximum_speed);
+static void interpolate_normal(real_vector3d *current, real_vector3d *desired, real maximum_speed);
+static real object_get_level_of_detail_pixels(long object_index);
+static boolean render_object_shadow_begin(struct object_render_data *data, real lod);
+static void bounding_planes_from_point_and_normal(real_vector3d const *n, real_point3d const *p, real_plane3d *lb, real_plane3d *ub);
+static void render_object_shadow_end(struct object_render_data *data);
 
 /* ---------- globals */
 
 boolean render_shadows = TRUE;
 
 static struct profile_section render_objects_section =
-	{ "render_objects", NONE, TRUE };
+{
+	"render_objects",
+	NONE,
+	TRUE
+};
 static struct profile_section render_object_shadows_section =
-	{ "render_object_shadows", NONE, TRUE };
+{
+	"render_object_shadows",
+	NONE,
+	TRUE
+};
 
+boolean debug_objects;
 struct data_array *cached_object_render_states;
 
-static struct render_object_globals render_object_globals = { 0 };
+static struct render_object_globals render_object_globals;
 
 boolean debug_inactive_objects = FALSE;
-
-static boolean reported_rendered_object_overflow = FALSE;
 
 /* ---------- public code */
 
@@ -315,42 +169,21 @@ void render_objects_dispose(
 	return;
 }
 
-struct render_lighting *object_get_cached_render_lighting(
-	long object_index,
-	real level_of_detail_pixels)
-{
-	static struct render_lighting lighting_storage;
-	long render_state_index = object_get_cached_render_state(
-		object_index,
-		level_of_detail_pixels);
-
-	if (render_state_index != NONE)
-	{
-		return &object_render_state_get(render_state_index)->lighting;
-	}
-
-	lights_prepare_for_object_static(object_index, &lighting_storage);
-	lights_prepare_for_object_dynamic(object_index, &lighting_storage);
-
-	return &lighting_storage;
-}
-
 void render_objects(
 	void)
 {
 	struct object_render_data data;
-	boolean first_person_pass = FALSE;
+	boolean first_person_weapon = FALSE;
 
 	profile_enter(render_objects_section);
 
 	rasterizer_models_begin(FALSE);
 	find_rendered_objects();
-
 	data.shadow = FALSE;
 
 	do
 	{
-		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
+		if (first_person_weapon != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
 			first_person_weapon_draw();
 		}
@@ -359,9 +192,9 @@ void render_objects(
 			process_rendered_objects(&data);
 		}
 
-		first_person_pass = !first_person_pass;
+		first_person_weapon = !first_person_weapon;
 	}
-	while (first_person_pass);
+	while (first_person_weapon);
 
 	rasterizer_models_end();
 
@@ -380,10 +213,8 @@ void render_object_shadows(
 		struct object_render_data data;
 
 		rasterizer_environment_shadows_begin();
-
 		data.shadow = TRUE;
 		process_rendered_objects(&data);
-
 		rasterizer_environment_shadows_end();
 	}
 
@@ -392,26 +223,43 @@ void render_object_shadows(
 	return;
 }
 
-/* ---------- private code */
+struct render_lighting *object_get_cached_render_lighting(
+	long object_index,
+	real level_of_detail_pixels)
+{
+	static struct render_lighting lighting_storage;
+	struct render_lighting *lighting;
+	long cache_index = object_get_cached_render_state(object_index, level_of_detail_pixels);
+
+	if (cache_index != NONE)
+	{
+		lighting = &object_render_state_get(cache_index)->lighting;
+	}
+	else
+	{
+		lights_prepare_for_object_static(object_index, &lighting_storage);
+		lights_prepare_for_object_dynamic(object_index, &lighting_storage);
+		lighting = &lighting_storage;
+	}
+
+	return lighting;
+}
 
 static boolean object_is_first_person_camera(
 	long object_index)
 {
-	long unit_index = (local_player_get_player_index(render.local_player_index) == NONE)
-		? NONE
-		: player_get(local_player_get_player_index(render.local_player_index))->unit_index;
-
-	return (unit_index == object_index &&
-		director_get_perspective(render.local_player_index) ==
-			_director_perspective_first_person) ||
+	return
+		((local_player_get_player_index(render.local_player_index) == NONE ? NONE : player_get(local_player_get_player_index(render.local_player_index))->unit_index) == object_index &&
+		director_get_perspective(render.local_player_index) == _director_perspective_first_person) ||
 		scripted_camera_object_is_first_person_camera(object_index);
 }
 
 static void find_rendered_objects(
 	void)
 {
-	object_marker_begin();
+	static boolean once = FALSE;
 
+	object_marker_begin();
 	render_object_globals.rendered_object_count = structure_visibility_find_objects(
 		render_object_globals.rendered_object_indices,
 		MAXIMUM_RENDERED_OBJECTS,
@@ -420,49 +268,118 @@ static void find_rendered_objects(
 		object_get_render_bounding_sphere,
 		object_unmarked_function,
 		object_mark_function);
-
 	render_object_globals.rendered_object_count += structure_visibility_find_objects(
-		&render_object_globals.rendered_object_indices[
-			render_object_globals.rendered_object_count],
+		&render_object_globals.rendered_object_indices[render_object_globals.rendered_object_count],
 		MAXIMUM_RENDERED_OBJECTS - render_object_globals.rendered_object_count,
 		cluster_get_first_noncollideable_object,
 		cluster_get_next_noncollideable_object,
 		object_get_render_bounding_sphere,
 		object_unmarked_function,
 		object_mark_function);
-
 	object_marker_end();
 
-	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS &&
-		!reported_rendered_object_overflow)
+	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS && !once)
 	{
 		error(_error_silent, "MAXIMUM_RENDERED_OBJECTS exceeded.");
-		reported_rendered_object_overflow = TRUE;
+		once = TRUE;
 	}
 
 	return;
 }
 
-static real object_get_level_of_detail_pixels(
-	long object_index)
+static void process_rendered_objects(
+	struct object_render_data *data)
 {
-	real_point3d center;
-	real radius;
+	short rendered_object_index;
 
-	if (cinematic_in_progress() &&
-		TEST_FLAG(object_get(object_index)->object.flags, _object_movie_star_bit))
+	for (rendered_object_index = 0; rendered_object_index < render_object_globals.rendered_object_count; rendered_object_index++)
 	{
-		return REAL_MAX;
+		data->object_index = render_object_globals.rendered_object_indices[rendered_object_index];
+		render_object(data);
 	}
 
-	object_get_bounding_sphere(object_index, &center, &radius);
+	return;
+}
 
-	return render_frustum_sphere_diameter_in_pixels(&render.frustum, &center, radius);
+static void render_object(
+	struct object_render_data *data)
+{
+	if (data->shadow)
+	{
+		struct object_datum *object = object_get(data->object_index);
+
+		if (!object_is_first_person_camera(data->object_index) &&
+			!TEST_FLAG(object->object.flags, _object_shadowless_bit) &&
+			(!TEST_FLAG(object->object.flags, _object_invisible_bit) || object->object.first_child_object_index != NONE))
+		{
+			real level_of_detail_pixels;
+			real darkness;
+
+			data->lighting = object_get_cached_render_lighting(
+				data->object_index,
+				object_get_level_of_detail_pixels(data->object_index));
+			level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
+			darkness = 1.f - real_rgb_color_brightness(&data->lighting->shadow_color);
+
+			if (level_of_detail_pixels > OBJECT_SHADOW_MINIMUM_PIXELS && darkness > OBJECT_SHADOW_MINIMUM_DARKNESS)
+			{
+				level_of_detail_pixels = (level_of_detail_pixels - OBJECT_SHADOW_MINIMUM_PIXELS) / OBJECT_SHADOW_FADE_PIXELS;
+				darkness = (darkness - OBJECT_SHADOW_MINIMUM_DARKNESS) / (OBJECT_SHADOW_MAXIMUM_DARKNESS - OBJECT_SHADOW_MINIMUM_DARKNESS);
+				level_of_detail_pixels = PIN(level_of_detail_pixels, 0.f, 1.f);
+				darkness = PIN(darkness, 0.f, 1.f);
+
+				if (render_object_shadow_begin(data, darkness * level_of_detail_pixels))
+				{
+					render_object_list(data, NULL, data->object_index);
+					render_object_shadow_end(data);
+				}
+			}
+		}
+	}
+	else
+	{
+		struct object_datum *object = object_get(data->object_index);
+		boolean needs_lighting =
+			!TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+			object->object.first_child_object_index != NONE ||
+			widgets_need_lighting(object->object.first_widget_index);
+
+		if (needs_lighting || object->object.first_widget_index != NONE)
+		{
+			struct render_model_effect model_effect;
+			struct object_definition *definition = object_definition_get(object->definition_index);
+
+			if (needs_lighting)
+			{
+				data->lighting = object_get_cached_render_lighting(
+					data->object_index,
+					object_get_level_of_detail_pixels(data->object_index));
+			}
+			else
+			{
+				data->lighting = NULL;
+			}
+
+			if (editor_preprocess_rendered_object(data->object_index, data->lighting))
+			{
+				model_effect.type = _render_model_effect_type_none;
+				model_effect.modifier_shader = NULL;
+				model_effect.modifier_animation.values = NULL;
+				model_effect.modifier_animation.colors = NULL;
+				data->no_planar_fog =
+					render.fog.planar_mode != _render_planar_fog_mode_normal ||
+					plane3d_distance_to_point(&render.fog.plane, &object->object.bounding_sphere_center) > definition->object.bounding_radius;
+				render_object_list(data, &model_effect, data->object_index);
+			}
+		}
+	}
+
+	return;
 }
 
 static void render_object_list(
 	struct object_render_data *data,
-	struct render_model_effect const *parent_model_effect,
+	struct render_model_effect *parent_model_effect,
 	long object_index)
 {
 	while (object_index != NONE)
@@ -475,15 +392,11 @@ static void render_object_list(
 
 			if (!data->shadow)
 			{
-				match_assert(
-					"c:\\halo\\SOURCE\\render\\render_objects.c",
-					390,
-					parent_model_effect);
+				match_assert("c:\\halo\\SOURCE\\render\\render_objects.c", 390, parent_model_effect);
 
 				model_effect = *parent_model_effect;
 
-				/* a modifier effect is not inherited by an object's children */
-				if (parent_model_effect->type == _render_model_effect_type_modifier)
+				if (parent_model_effect->type == _render_model_effect_type_transparent_zbuffered)
 				{
 					model_effect.type = _render_model_effect_type_none;
 					model_effect.modifier_shader = NULL;
@@ -492,43 +405,33 @@ static void render_object_list(
 				}
 				else
 				{
-					/* January copies the parent effect again on this path (a second block copy in
-					   both the PC and Xbox builds) */
 					model_effect = *parent_model_effect;
 				}
 			}
 
 			if (!TEST_FLAG(object->object.flags, _object_invisible_bit))
 			{
-				struct object_definition *definition =
-					object_definition_get(object->definition_index);
+				struct object_definition *definition = object_definition_get(object->definition_index);
 				real level_of_detail_pixels = object_get_level_of_detail_pixels(object_index);
 
-				match_assert(
-					"c:\\halo\\SOURCE\\render\\render_objects.c",
-					415,
-					data->lighting);
+				match_assert("c:\\halo\\SOURCE\\render\\render_objects.c", 415, data->lighting);
 
 				if (!data->shadow)
 				{
+					struct object_header_datum *object_header;
+
 					if (definition->object.modifier_shader.index != NONE)
 					{
-						model_effect.modifier_shader = shader_definition_get(
-							definition->object.modifier_shader.index);
-						if (shader_type_is_valid_for_modifier(
-							model_effect.modifier_shader->base.type))
+						model_effect.modifier_shader = shader_definition_get(definition->object.modifier_shader.index);
+
+						if (shader_type_is_valid_for_modifier(model_effect.modifier_shader->base.type))
 						{
-							model_effect.modifier_animation.colors =
-								object->object.outgoing_change_colors;
-							model_effect.modifier_animation.values =
-								object->object.outgoing_function_values;
+							model_effect.modifier_animation.colors = object->object.outgoing_change_colors;
+							model_effect.modifier_animation.values = object->object.outgoing_function_values;
 						}
 						else
 						{
-							error(
-								_error_silent,
-								"### ERROR invalid modifier shader",
-								model_effect.modifier_shader->base.type);
+							error(_error_silent, "### ERROR invalid modifier shader", model_effect.modifier_shader->base.type);
 							model_effect.modifier_shader = NULL;
 						}
 					}
@@ -539,62 +442,43 @@ static void render_object_list(
 
 						if (unit->unit.active_camouflage > 0.f)
 						{
-							model_effect.type =
-								_render_model_effect_type_active_camouflage;
+							model_effect.type = _render_model_effect_type_active_camouflage;
 							model_effect.source_object_index = object_index;
-							model_effect.source_object_centroid =
-								object->object.bounding_sphere_center;
+							model_effect.source_object_centroid = object->object.bounding_sphere_center;
 							model_effect.intensity = unit->unit.active_camouflage;
-							model_effect.parameter =
-								unit->unit.active_camouflage_super_amount;
+							model_effect.parameter = unit->unit.active_camouflage_super_amount;
 						}
 					}
 
-					if (TEST_FLAG(
-						definition->object.flags,
-						_object_transparency_self_occludes_bit))
+					if (TEST_FLAG(definition->object.flags, _object_transparency_self_occludes_bit))
 					{
-						model_effect.type = _render_model_effect_type_modifier;
+						model_effect.type = _render_model_effect_type_transparent_zbuffered;
 						model_effect.source_object_index = object_index;
-						model_effect.source_object_centroid =
-							object->object.bounding_sphere_center;
+						model_effect.source_object_centroid = object->object.bounding_sphere_center;
 					}
 
+					object_header = object_header_get(object_index);
+
+					if (debug_inactive_objects &&
+						object->object.parent_object_index == NONE &&
+						!TEST_FLAG(object_header->flags, _object_header_active_bit) &&
+						definition->object.model.index != NONE)
 					{
-						struct object_header_datum *object_header =
-							object_header_get(object_index);
-						char name[512];
 						real_point3d text_point;
+						char text_buffer[512];
 
-						if (debug_inactive_objects &&
-							object->object.parent_object_index == NONE &&
-							!TEST_FLAG(object_header->flags, _object_header_active_bit) &&
-							definition->object.model.index != NONE)
-						{
-							/* point_from_line3d(center, global_up3d, 0.2f, &text_point), expanded so this
-							   object does not emit the real_math.h point_from_line3d COMDAT */
-							real_point3d const *center = &object->object.bounding_sphere_center;
-
-							text_point.x = global_up3d->i * 0.2f + center->x;
-							text_point.y = global_up3d->j * 0.2f + center->y;
-							text_point.z = global_up3d->k * 0.2f + center->z;
-
-							sprintf(
-								name,
-								"inactive %s",
-								tag_name_strip_path(tag_get_name(object->definition_index)));
-
-							render_debug_point(
-								FALSE,
-								center,
-								object->object.bounding_sphere_radius,
-								global_real_argb_blue);
-							render_debug_string_at_point(
-								FALSE,
-								&text_point,
-								name,
-								global_real_argb_blue);
-						}
+						point_from_line3d(
+							&object->object.bounding_sphere_center,
+							global_up3d,
+							INACTIVE_OBJECT_TEXT_HEIGHT,
+							&text_point);
+						sprintf(text_buffer, "inactive %s", tag_name_strip_path(tag_get_name(object->definition_index)));
+						render_debug_point(
+							FALSE,
+							&object->object.bounding_sphere_center,
+							object->object.bounding_sphere_radius,
+							global_real_argb_blue);
+						render_debug_string_at_point(FALSE, &text_point, text_buffer, global_real_argb_blue);
 					}
 
 					render_model(
@@ -610,7 +494,7 @@ static void render_object_list(
 						&model_effect,
 						object_index,
 						object->object.forced_shader_permutation_index,
-						data->no_planar_fog ? FLAG(_render_model_no_planar_fog_bit) : 0);
+						data->no_planar_fog ? FLAG(_rasterizer_geometry_no_fog_bit) : 0);
 
 					if (debug_objects)
 					{
@@ -621,7 +505,7 @@ static void render_object_list(
 				{
 					render_model(
 						definition->object.model.index,
-						level_of_detail_pixels * 0.3f,
+						level_of_detail_pixels * OBJECT_SHADOW_LEVEL_OF_DETAIL_SCALE,
 						object_get_node_matrices(object_index),
 						object->object.region_permutations,
 						object->object.outgoing_change_colors,
@@ -632,7 +516,7 @@ static void render_object_list(
 						NULL,
 						object_index,
 						object->object.forced_shader_permutation_index,
-						FLAG(_render_model_shadow_bit));
+						FLAG(_rasterizer_geometry_no_queue_bit));
 				}
 			}
 
@@ -647,10 +531,7 @@ static void render_object_list(
 
 			if (object->object.first_child_object_index != NONE)
 			{
-				render_object_list(
-					data,
-					data->shadow ? NULL : &model_effect,
-					object->object.first_child_object_index);
+				render_object_list(data, data->shadow ? NULL : &model_effect, object->object.first_child_object_index);
 			}
 		}
 
@@ -660,238 +541,82 @@ static void render_object_list(
 	return;
 }
 
-static void interpolate_real_rgb_color(
-	union real_rgb_color *color,
-	union real_rgb_color const *desired_color,
-	real maximum_delta)
+static long object_get_cached_render_state(
+	long object_index,
+	real level_of_detail_pixels)
 {
-	color->red += PIN(
-		desired_color->red - color->red,
-		-maximum_delta,
-		maximum_delta);
+	long cache_index = NONE;
+	struct object_datum *object = object_get(object_index);
 
-	color->green += PIN(
-		desired_color->green - color->green,
-		-maximum_delta,
-		maximum_delta);
-
-	color->blue += PIN(
-		desired_color->blue - color->blue,
-		-maximum_delta,
-		maximum_delta);
-
-	return;
-}
-
-static void interpolate_real_argb_color(
-	union real_argb_color *color,
-	union real_argb_color const *desired_color,
-	real maximum_delta)
-{
-	color->alpha += PIN(
-		desired_color->alpha - color->alpha,
-		-maximum_delta,
-		maximum_delta);
-
-	color->red += PIN(
-		desired_color->red - color->red,
-		-maximum_delta,
-		maximum_delta);
-
-	color->green += PIN(
-		desired_color->green - color->green,
-		-maximum_delta,
-		maximum_delta);
-
-	color->blue += PIN(
-		desired_color->blue - color->blue,
-		-maximum_delta,
-		maximum_delta);
-
-	return;
-}
-
-static void interpolate_normal(
-	real_vector3d *normal,
-	real_vector3d const *desired_normal,
-	real maximum_delta)
-{
-	normal->i += PIN(
-		desired_normal->i - normal->i,
-		-maximum_delta,
-		maximum_delta);
-
-	normal->j += PIN(
-		desired_normal->j - normal->j,
-		-maximum_delta,
-		maximum_delta);
-
-	normal->k += PIN(
-		desired_normal->k - normal->k,
-		-maximum_delta,
-		maximum_delta);
-
-	normalize3d(normal);
-
-	return;
-}
-
-static boolean render_object_shadow_begin(
-	struct object_render_data *data,
-	real level_of_detail)
-{
-	real_point3d center;
-	real radius;
-	real_vector3d shadow_right;
-	union real_rgb_color shadow_color;
-	struct object_datum *object;
-	real shadow_intensity = level_of_detail;
-
-	object_get_bounding_sphere(data->object_index, &center, &radius);
-
-	perpendicular3d(&data->lighting->shadow_vector, &shadow_right);
-	normalize3d(&shadow_right);
-	matrix4x3_from_point_and_vectors(
-		&data->shadow_matrix,
-		&center,
-		&shadow_right,
-		&data->lighting->shadow_vector);
-
-	shadow_color = data->lighting->shadow_color;
-
-	object = object_get(data->object_index);
-	if (TEST_FLAG(_object_mask_unit, object->object.type))
+	if (object->object.cached_render_state_index != NONE)
 	{
-		struct unit_datum *unit = unit_get(data->object_index);
+		struct object_render_state *state = object_render_state_get(object->object.cached_render_state_index);
 
-		if (unit->unit.active_camouflage > 0.f)
+		if (state->object_index == object_index)
 		{
-			shadow_intensity = (1.f - unit->unit.active_camouflage) * level_of_detail;
+			cache_index = object->object.cached_render_state_index;
 		}
 	}
 
-	shadow_color.red = shadow_color.red * shadow_intensity + (1.f - shadow_intensity);
-	shadow_color.green = shadow_color.green * shadow_intensity + (1.f - shadow_intensity);
-	shadow_color.blue = shadow_color.blue * shadow_intensity + (1.f - shadow_intensity);
+	if (cache_index == NONE)
+	{
+		cache_index = datum_new(cached_object_render_states);
 
-	return rasterizer_environment_shadow_begin(
-		data->object_index,
-		&data->shadow_matrix,
-		&shadow_color,
-		radius,
-		&data->shadow_bounding_radius);
-}
+		if (cache_index == NONE)
+		{
+			long state_index;
+			real oldest_age = REAL_MIN;
 
-static void shadow_volume_plane_pair(
-	real_vector3d const *normal,
-	real_point3d const *point,
-	real_plane3d *plane,
-	real_plane3d *opposite_plane)
-{
-	plane->n = *normal;
-	plane->d = dot_product3d(normal, (real_vector3d const *)point);
-	negate_vector3d(&plane->n, &opposite_plane->n);
-	opposite_plane->d = -plane->d;
+			for (state_index = data_next_index(cached_object_render_states, NONE);
+				state_index != NONE;
+				state_index = data_next_index(cached_object_render_states, state_index))
+			{
+				real age = (real)(render.scene_index - object_render_state_get(state_index)->render_scene_index);
 
-	return;
-}
+				if (age < 0.f)
+				{
+					age = MAXIMUM_OBJECT_RENDER_STATE_AGE;
+				}
 
-static void render_object_shadow_end(
-	struct object_render_data *data)
-{
-	real_plane3d shadow_volume_planes[NUMBER_OF_SHADOW_VOLUME_PLANES];
-	real_rectangle3d shadow_volume_bounds;
+				if (age > oldest_age)
+				{
+					oldest_age = age;
+					cache_index = state_index;
+				}
+			}
+		}
 
-	shadow_volume_plane_pair(
-		&data->shadow_matrix.up,
-		&data->shadow_matrix.position,
-		&shadow_volume_planes[0],
-		&shadow_volume_planes[1]);
-	shadow_volume_planes[0].d -= data->shadow_bounding_radius * 0.5f;
-	shadow_volume_planes[1].d -= data->shadow_bounding_radius * 4.f;
+		if (cache_index != NONE)
+		{
+			object_render_state_refresh(cache_index, object_index, level_of_detail_pixels, TRUE);
+			object->object.cached_render_state_index = cache_index;
+		}
+	}
+	else
+	{
+		object_render_state_refresh(cache_index, object_index, level_of_detail_pixels, FALSE);
+	}
 
-	shadow_volume_plane_pair(
-		&data->shadow_matrix.forward,
-		&data->shadow_matrix.position,
-		&shadow_volume_planes[2],
-		&shadow_volume_planes[3]);
-	shadow_volume_planes[2].d -= data->shadow_bounding_radius;
-	shadow_volume_planes[3].d -= data->shadow_bounding_radius;
-
-	shadow_volume_plane_pair(
-		&data->shadow_matrix.left,
-		&data->shadow_matrix.position,
-		&shadow_volume_planes[4],
-		&shadow_volume_planes[5]);
-	shadow_volume_planes[4].d -= data->shadow_bounding_radius;
-	shadow_volume_planes[5].d -= data->shadow_bounding_radius;
-
-	shadow_volume_bounds.x1 =
-		ABS(data->shadow_matrix.forward.i) + ABS(data->shadow_matrix.left.i);
-	shadow_volume_bounds.x0 = -shadow_volume_bounds.x1;
-	shadow_volume_bounds.y1 =
-		ABS(data->shadow_matrix.forward.j) + ABS(data->shadow_matrix.left.j);
-	shadow_volume_bounds.y0 = -shadow_volume_bounds.y1;
-	shadow_volume_bounds.z1 =
-		ABS(data->shadow_matrix.forward.k) + ABS(data->shadow_matrix.left.k);
-	shadow_volume_bounds.z0 = -shadow_volume_bounds.z1;
-
-	shadow_volume_bounds.x0 += (data->shadow_matrix.up.i <= 0.f)
-		? data->shadow_matrix.up.i * 4.f
-		: data->shadow_matrix.up.i * -0.5f;
-	shadow_volume_bounds.x1 += (data->shadow_matrix.up.i > 0.f)
-		? data->shadow_matrix.up.i * 4.f
-		: data->shadow_matrix.up.i * -0.5f;
-	shadow_volume_bounds.y0 += (data->shadow_matrix.up.j <= 0.f)
-		? data->shadow_matrix.up.j * 4.f
-		: data->shadow_matrix.up.j * -0.5f;
-	shadow_volume_bounds.y1 += (data->shadow_matrix.up.j > 0.f)
-		? data->shadow_matrix.up.j * 4.f
-		: data->shadow_matrix.up.j * -0.5f;
-	shadow_volume_bounds.z0 += data->shadow_matrix.up.k * 4.f;
-	shadow_volume_bounds.z1 -= data->shadow_matrix.up.k * 0.5f;
-
-	shadow_volume_bounds.x0 = shadow_volume_bounds.x0 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.x;
-	shadow_volume_bounds.x1 = shadow_volume_bounds.x1 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.x;
-	shadow_volume_bounds.y0 = shadow_volume_bounds.y0 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.y;
-	shadow_volume_bounds.y1 = shadow_volume_bounds.y1 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.y;
-	shadow_volume_bounds.z0 = shadow_volume_bounds.z0 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.z;
-	shadow_volume_bounds.z1 = shadow_volume_bounds.z1 * data->shadow_bounding_radius +
-		data->shadow_matrix.position.z;
-
-	structure_render_shadow(
-		&data->shadow_matrix.position,
-		data->shadow_bounding_radius * 4.f,
-		&shadow_volume_bounds,
-		NUMBER_OF_SHADOW_VOLUME_PLANES,
-		shadow_volume_planes);
-
-	rasterizer_environment_shadow_end();
-
-	return;
+	return cache_index;
 }
 
 static void object_render_state_refresh(
-	long render_state_index,
+	long cache_index,
 	long object_index,
 	real level_of_detail_pixels,
-	boolean rebuild)
+	boolean dirty)
 {
-	struct object_render_state *state = object_render_state_get(render_state_index);
+	short point_light_index;
+	struct object_render_state *state = object_render_state_get(cache_index);
 	long scene_age = render.scene_index - state->render_scene_index;
-	long render_age = render.frame_index - state->render_frame_index;
+	long frame_age = render.frame_index - state->render_frame_index;
 	long refresh_age = render.frame_index - state->refresh_frame_index;
 	boolean refresh = FALSE;
 
 	if (refresh_age < 0 || scene_age < 0)
 	{
-		scene_age = 1;
 		refresh_age = 1;
+		scene_age = 1;
 	}
 
 	if (TEST_FLAG(object_get(object_index)->object.flags, _object_static_lighting_recompute_bit))
@@ -910,114 +635,94 @@ static void object_render_state_refresh(
 		}
 	}
 
-	if (refresh &&
-		render_age > 1 &&
-		TEST_FLAG(
-			object_get(object_index)->object.flags,
-			_object_static_lighting_recompute_bit))
+	if (refresh && frame_age > 1 && TEST_FLAG(object_get(object_index)->object.flags, _object_static_lighting_recompute_bit))
 	{
-		rebuild = TRUE;
+		dirty = TRUE;
 	}
 
-	if (rebuild || refresh)
+	if (dirty || refresh)
 	{
 		state->object_index = object_index;
 		lights_prepare_for_object_static(object_index, &state->desired_lighting);
-		state->level_of_detail_pixels = level_of_detail_pixels;
+		state->lod_pixels = level_of_detail_pixels;
 		state->refresh_frame_index = render.frame_index;
 	}
 
-	if (rebuild || scene_age > 0)
+	if (dirty || scene_age > 0)
 	{
 		lights_prepare_for_object_dynamic(object_index, &state->desired_lighting);
 	}
 
-	if (!rebuild && !refresh)
+	if (dirty || refresh)
 	{
-		if (scene_age > 0)
+		if (dirty || !object_light_interpolate)
 		{
+			state->lighting = state->desired_lighting;
+		}
+		else
+		{
+			real_vector3d translational_velocity;
+			struct render_lighting *lighting = &state->lighting;
+			struct render_lighting *desired_lighting = &state->desired_lighting;
+
+			match_assert("c:\\halo\\SOURCE\\render\\render_objects.c", 635, state->desired_lighting.distant_light_count==2);
+
+			object_get_velocities(object_index, &translational_velocity, NULL);
+
+			if (translational_velocity.i != 0.f ||
+				translational_velocity.j != 0.f ||
+				translational_velocity.k != 0.f ||
+				machine_try_and_get(object_index))
+			{
+				interpolate_real_rgb_color(
+					&lighting->ambient_color,
+					&desired_lighting->ambient_color,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_real_argb_color(
+					&lighting->reflection_tint_color,
+					&desired_lighting->reflection_tint_color,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_real_rgb_color(
+					&lighting->distant_lights[0].color,
+					&desired_lighting->distant_lights[0].color,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_normal(
+					&lighting->distant_lights[0].direction,
+					&desired_lighting->distant_lights[0].direction,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_real_rgb_color(
+					&lighting->distant_lights[1].color,
+					&desired_lighting->distant_lights[1].color,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_normal(
+					&lighting->distant_lights[1].direction,
+					&desired_lighting->distant_lights[1].direction,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_normal(
+					&lighting->shadow_vector,
+					&desired_lighting->shadow_vector,
+					0.4f * OBJECT_LIGHTING_MAXIMUM_DELTA);
+				interpolate_real_rgb_color(
+					&lighting->shadow_color,
+					&desired_lighting->shadow_color,
+					OBJECT_LIGHTING_MAXIMUM_DELTA);
+			}
+
 			state->lighting.point_light_count = state->desired_lighting.point_light_count;
-			state->lighting.point_light_indices[0] =
-				state->desired_lighting.point_light_indices[0];
-			state->lighting.point_light_indices[1] =
-				state->desired_lighting.point_light_indices[1];
+			state->lighting.point_light_indices[0] = state->desired_lighting.point_light_indices[0];
+			state->lighting.point_light_indices[1] = state->desired_lighting.point_light_indices[1];
 		}
 	}
-	else if (!rebuild && object_light_interpolate)
+	else if (scene_age > 0)
 	{
-		real_vector3d velocity;
-		struct render_lighting *lighting = &state->lighting;
-		struct render_lighting *desired_lighting = &state->desired_lighting;
-
-		match_assert(
-			"c:\\halo\\SOURCE\\render\\render_objects.c",
-			635,
-			state->desired_lighting.distant_light_count==2);
-
-		object_get_velocities(object_index, &velocity, NULL);
-		if (velocity.i != 0.f ||
-			velocity.j != 0.f ||
-			velocity.k != 0.f ||
-			object_try_and_get_and_verify_type(object_index, _object_mask_machine))
-		{
-			interpolate_real_rgb_color(
-				&lighting->ambient_color,
-				&desired_lighting->ambient_color,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_real_argb_color(
-				&lighting->reflection_tint_color,
-				&desired_lighting->reflection_tint_color,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_real_rgb_color(
-				&lighting->distant_lights[0].color,
-				&desired_lighting->distant_lights[0].color,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_normal(
-				&lighting->distant_lights[0].direction,
-				&desired_lighting->distant_lights[0].direction,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_real_rgb_color(
-				&lighting->distant_lights[1].color,
-				&desired_lighting->distant_lights[1].color,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_normal(
-				&lighting->distant_lights[1].direction,
-				&desired_lighting->distant_lights[1].direction,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-			interpolate_normal(
-				&lighting->shadow_vector,
-				&desired_lighting->shadow_vector,
-				OBJECT_LIGHTING_MAXIMUM_SHADOW_VECTOR_DELTA);
-			interpolate_real_rgb_color(
-				&lighting->shadow_color,
-				&desired_lighting->shadow_color,
-				OBJECT_LIGHTING_MAXIMUM_COLOR_DELTA);
-		}
-
 		state->lighting.point_light_count = state->desired_lighting.point_light_count;
-		state->lighting.point_light_indices[0] =
-			state->desired_lighting.point_light_indices[0];
-		state->lighting.point_light_indices[1] =
-			state->desired_lighting.point_light_indices[1];
-	}
-	else
-	{
-		state->lighting = state->desired_lighting;
+		state->lighting.point_light_indices[0] = state->desired_lighting.point_light_indices[0];
+		state->lighting.point_light_indices[1] = state->desired_lighting.point_light_indices[1];
 	}
 
+	for (point_light_index = 0; point_light_index < state->lighting.point_light_count; point_light_index++)
 	{
-		short point_light_index;
-
-		for (point_light_index = 0;
-			point_light_index < state->lighting.point_light_count;
-			point_light_index++)
-		{
-			match_assert(
-				"c:\\halo\\SOURCE\\render\\render_objects.c",
-				690,
-				state->lighting.point_light_indices[point_light_index]>=0 &&
-					state->lighting.point_light_indices[point_light_index]<debug_rasterizer_light_count);
-		}
+		match_assert("c:\\halo\\SOURCE\\render\\render_objects.c", 690, state->lighting.point_light_indices[point_light_index]>=0 && state->lighting.point_light_indices[point_light_index]<debug_rasterizer_light_count);
 	}
 
 	state->render_scene_index = render.scene_index;
@@ -1026,180 +731,206 @@ static void object_render_state_refresh(
 	return;
 }
 
-static long object_get_cached_render_state(
-	long object_index,
-	real level_of_detail_pixels)
+static void interpolate_real_rgb_color(
+	real_rgb_color *current,
+	real_rgb_color *desired,
+	real maximum_speed)
 {
-	struct object_datum *object = object_get(object_index);
-	long render_state_index = NONE;
+	real delta;
 
-	if (object->object.cached_render_state_index != NONE &&
-		object_render_state_get(object->object.cached_render_state_index)->object_index ==
-			object_index)
-	{
-		render_state_index = object->object.cached_render_state_index;
-	}
-
-	if (render_state_index == NONE)
-	{
-		render_state_index = datum_new(cached_object_render_states);
-		if (render_state_index == NONE)
-		{
-			real oldest_age = REAL_MIN;
-			long index;
-
-			for (index = data_next_index(cached_object_render_states, NONE);
-				index != NONE;
-				index = data_next_index(cached_object_render_states, index))
-			{
-				real age = (real)(render.scene_index -
-					object_render_state_get(index)->render_scene_index);
-
-				if (age < 0.f)
-				{
-					age = MAXIMUM_OBJECT_RENDER_STATE_AGE;
-				}
-
-				if (age > oldest_age)
-				{
-					oldest_age = age;
-					render_state_index = index;
-				}
-			}
-		}
-
-		if (render_state_index != NONE)
-		{
-			object_render_state_refresh(
-				render_state_index,
-				object_index,
-				level_of_detail_pixels,
-				TRUE);
-			object->object.cached_render_state_index = render_state_index;
-		}
-	}
-	else
-	{
-		object_render_state_refresh(
-			render_state_index,
-			object_index,
-			level_of_detail_pixels,
-			FALSE);
-	}
-
-	return render_state_index;
-}
-
-static void render_object(
-	struct object_render_data *data)
-{
-	if (data->shadow)
-	{
-		struct object_datum *object = object_get(data->object_index);
-
-		if (!object_is_first_person_camera(data->object_index) &&
-			!TEST_FLAG(object->object.flags, _object_shadowless_bit) &&
-			(!TEST_FLAG(object->object.flags, _object_invisible_bit) ||
-				object->object.first_child_object_index != NONE))
-		{
-			real level_of_detail_pixels;
-			real shadow_darkness;
-
-			data->lighting = object_get_cached_render_lighting(
-				data->object_index,
-				object_get_level_of_detail_pixels(data->object_index));
-
-			level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
-			shadow_darkness = 1.f - real_rgb_color_brightness(&data->lighting->shadow_color);
-
-			if (level_of_detail_pixels > OBJECT_SHADOW_MINIMUM_PIXELS &&
-				shadow_darkness > OBJECT_SHADOW_MINIMUM_DARKNESS)
-			{
-				real size_fraction =
-					(level_of_detail_pixels - OBJECT_SHADOW_MINIMUM_PIXELS) * 0.06666667f;
-				real darkness_fraction =
-					(shadow_darkness - OBJECT_SHADOW_MINIMUM_DARKNESS) * 9.0909081f;
-
-				size_fraction = PIN(size_fraction, 0.f, 1.f);
-				darkness_fraction = PIN(darkness_fraction, 0.f, 1.f);
-
-				if (render_object_shadow_begin(data, darkness_fraction * size_fraction))
-				{
-					render_object_list(data, NULL, data->object_index);
-					render_object_shadow_end(data);
-				}
-			}
-		}
-	}
-	else
-	{
-		struct object_datum *object = object_get(data->object_index);
-		boolean needs_lighting;
-
-		if (!TEST_FLAG(object->object.flags, _object_invisible_bit) ||
-			object->object.first_child_object_index != NONE ||
-			widgets_need_lighting(object->object.first_widget_index))
-		{
-			needs_lighting = TRUE;
-		}
-		else
-		{
-			needs_lighting = FALSE;
-		}
-
-		if (needs_lighting || object->object.first_widget_index != NONE)
-		{
-			struct object_definition *definition =
-				object_definition_get(object->definition_index);
-
-			if (needs_lighting)
-			{
-				data->lighting = object_get_cached_render_lighting(
-					data->object_index,
-					object_get_level_of_detail_pixels(data->object_index));
-			}
-			else
-			{
-				data->lighting = NULL;
-			}
-
-			if (editor_preprocess_rendered_object(data->object_index, data->lighting))
-			{
-				struct render_model_effect model_effect;
-
-				model_effect.type = _render_model_effect_type_none;
-				model_effect.modifier_shader = NULL;
-				model_effect.modifier_animation.values = NULL;
-				model_effect.modifier_animation.colors = NULL;
-
-				data->no_planar_fog =
-					render.fog.planar_mode != _render_planar_fog_mode_normal ||
-					plane3d_distance_to_point(
-						&render.fog.plane,
-						&object->object.bounding_sphere_center) >
-						definition->object.bounding_radius;
-
-				render_object_list(data, &model_effect, data->object_index);
-			}
-		}
-	}
+	delta = desired->red - current->red;
+	current->red += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->green - current->green;
+	current->green += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->blue - current->blue;
+	current->blue += PIN(delta, -maximum_speed, maximum_speed);
 
 	return;
 }
 
-static void process_rendered_objects(
-	struct object_render_data *data)
+static void interpolate_real_argb_color(
+	real_argb_color *current,
+	real_argb_color *desired,
+	real maximum_speed)
 {
-	short rendered_object_index;
+	real delta;
 
-	for (rendered_object_index = 0;
-		rendered_object_index < render_object_globals.rendered_object_count;
-		rendered_object_index++)
-	{
-		data->object_index =
-			render_object_globals.rendered_object_indices[rendered_object_index];
-		render_object(data);
-	}
+	delta = desired->alpha - current->alpha;
+	current->alpha += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->red - current->red;
+	current->red += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->green - current->green;
+	current->green += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->blue - current->blue;
+	current->blue += PIN(delta, -maximum_speed, maximum_speed);
 
 	return;
 }
+
+static void interpolate_normal(
+	real_vector3d *current,
+	real_vector3d *desired,
+	real maximum_speed)
+{
+	real delta;
+
+	delta = desired->i - current->i;
+	current->i += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->j - current->j;
+	current->j += PIN(delta, -maximum_speed, maximum_speed);
+	delta = desired->k - current->k;
+	current->k += PIN(delta, -maximum_speed, maximum_speed);
+	normalize3d(current);
+
+	return;
+}
+
+static real object_get_level_of_detail_pixels(
+	long object_index)
+{
+	real pixels;
+
+	if (cinematic_in_progress() && TEST_FLAG(object_get(object_index)->object.flags, _object_movie_star_bit))
+	{
+		pixels = REAL_MAX;
+	}
+	else
+	{
+		real_point3d bounding_sphere_center;
+		real bounding_sphere_radius;
+
+		object_get_bounding_sphere(object_index, &bounding_sphere_center, &bounding_sphere_radius);
+		pixels = render_frustum_sphere_diameter_in_pixels(&render.frustum, &bounding_sphere_center, bounding_sphere_radius);
+	}
+
+	return pixels;
+}
+
+static boolean render_object_shadow_begin(
+	struct object_render_data *data,
+	real lod)
+{
+	real_point3d bounding_sphere_center;
+	real bounding_sphere_radius;
+	real_rgb_color shadow_color;
+	real inverse_shadow_scale;
+	real_vector3d perpendicular;
+	real shadow_scale = lod;
+
+	object_get_bounding_sphere(data->object_index, &bounding_sphere_center, &bounding_sphere_radius);
+	perpendicular3d(&data->lighting->shadow_vector, &perpendicular);
+	normalize3d(&perpendicular);
+	matrix4x3_from_point_and_vectors(
+		&data->shadow_matrix,
+		&bounding_sphere_center,
+		&perpendicular,
+		&data->lighting->shadow_vector);
+	shadow_color = data->lighting->shadow_color;
+
+	if (TEST_FLAG(_object_mask_unit, object_get(data->object_index)->object.type))
+	{
+		struct unit_datum *unit = unit_get(data->object_index);
+
+		if (unit->unit.active_camouflage > 0.f)
+		{
+			shadow_scale = (1.f - unit->unit.active_camouflage) * shadow_scale;
+		}
+	}
+
+	inverse_shadow_scale = 1.f - shadow_scale;
+	shadow_color.red = shadow_color.red * shadow_scale + inverse_shadow_scale;
+	shadow_color.green = shadow_color.green * shadow_scale + inverse_shadow_scale;
+	shadow_color.blue = shadow_color.blue * shadow_scale + inverse_shadow_scale;
+
+	return rasterizer_environment_shadow_begin(
+		data->object_index,
+		&data->shadow_matrix,
+		&shadow_color,
+		bounding_sphere_radius,
+		&data->shadow_bounding_radius);
+}
+
+static void bounding_planes_from_point_and_normal(
+	real_vector3d const *n,
+	real_point3d const *p,
+	real_plane3d *lb,
+	real_plane3d *ub)
+{
+	lb->n = *n;
+	lb->d = dot_product3d(n, (real_vector3d const *)p);
+	ub->n.i = -lb->n.i;
+	ub->n.j = -lb->n.j;
+	ub->n.k = -lb->n.k;
+	ub->d = -lb->d;
+
+	return;
+}
+
+static void render_object_shadow_end(
+	struct object_render_data *data)
+{
+	real_plane3d bounding_cube[6];
+	real_rectangle3d axis_aligned_bounding_cube;
+	real shadow_length;
+
+	bounding_planes_from_point_and_normal(
+		&data->shadow_matrix.up,
+		&data->shadow_matrix.position,
+		&bounding_cube[0],
+		&bounding_cube[1]);
+	bounding_cube[0].d -= OBJECT_SHADOW_OFFSET_SCALE * data->shadow_bounding_radius;
+	shadow_length = OBJECT_SHADOW_LENGTH_SCALE * data->shadow_bounding_radius;
+	bounding_cube[1].d -= shadow_length;
+	bounding_planes_from_point_and_normal(
+		&data->shadow_matrix.forward,
+		&data->shadow_matrix.position,
+		&bounding_cube[2],
+		&bounding_cube[3]);
+	bounding_cube[2].d -= data->shadow_bounding_radius;
+	bounding_cube[3].d -= data->shadow_bounding_radius;
+	bounding_planes_from_point_and_normal(
+		&data->shadow_matrix.left,
+		&data->shadow_matrix.position,
+		&bounding_cube[4],
+		&bounding_cube[5]);
+	bounding_cube[4].d -= data->shadow_bounding_radius;
+	bounding_cube[5].d -= data->shadow_bounding_radius;
+
+	axis_aligned_bounding_cube.x1 = ABS(data->shadow_matrix.forward.i) + ABS(data->shadow_matrix.left.i);
+	axis_aligned_bounding_cube.x0 = -axis_aligned_bounding_cube.x1;
+	axis_aligned_bounding_cube.y1 = ABS(data->shadow_matrix.forward.j) + ABS(data->shadow_matrix.left.j);
+	axis_aligned_bounding_cube.y0 = -axis_aligned_bounding_cube.y1;
+	axis_aligned_bounding_cube.z1 = ABS(data->shadow_matrix.forward.k) + ABS(data->shadow_matrix.left.k);
+	axis_aligned_bounding_cube.z0 = -axis_aligned_bounding_cube.z1;
+	axis_aligned_bounding_cube.x0 += data->shadow_matrix.up.i <= 0.f ?
+		data->shadow_matrix.up.i * OBJECT_SHADOW_LENGTH_SCALE :
+		data->shadow_matrix.up.i * -OBJECT_SHADOW_OFFSET_SCALE;
+	axis_aligned_bounding_cube.x1 += data->shadow_matrix.up.i > 0.f ?
+		data->shadow_matrix.up.i * OBJECT_SHADOW_LENGTH_SCALE :
+		data->shadow_matrix.up.i * -OBJECT_SHADOW_OFFSET_SCALE;
+	axis_aligned_bounding_cube.y0 += data->shadow_matrix.up.j <= 0.f ?
+		data->shadow_matrix.up.j * OBJECT_SHADOW_LENGTH_SCALE :
+		data->shadow_matrix.up.j * -OBJECT_SHADOW_OFFSET_SCALE;
+	axis_aligned_bounding_cube.y1 += data->shadow_matrix.up.j > 0.f ?
+		data->shadow_matrix.up.j * OBJECT_SHADOW_LENGTH_SCALE :
+		data->shadow_matrix.up.j * -OBJECT_SHADOW_OFFSET_SCALE;
+	axis_aligned_bounding_cube.z0 += data->shadow_matrix.up.k * OBJECT_SHADOW_LENGTH_SCALE;
+	axis_aligned_bounding_cube.z1 -= data->shadow_matrix.up.k * OBJECT_SHADOW_OFFSET_SCALE;
+	axis_aligned_bounding_cube.x0 = axis_aligned_bounding_cube.x0 * data->shadow_bounding_radius + data->shadow_matrix.position.x;
+	axis_aligned_bounding_cube.x1 = axis_aligned_bounding_cube.x1 * data->shadow_bounding_radius + data->shadow_matrix.position.x;
+	axis_aligned_bounding_cube.y0 = axis_aligned_bounding_cube.y0 * data->shadow_bounding_radius + data->shadow_matrix.position.y;
+	axis_aligned_bounding_cube.y1 = axis_aligned_bounding_cube.y1 * data->shadow_bounding_radius + data->shadow_matrix.position.y;
+	axis_aligned_bounding_cube.z0 = axis_aligned_bounding_cube.z0 * data->shadow_bounding_radius + data->shadow_matrix.position.z;
+	axis_aligned_bounding_cube.z1 = axis_aligned_bounding_cube.z1 * data->shadow_bounding_radius + data->shadow_matrix.position.z;
+	structure_render_shadow(
+		&data->shadow_matrix.position,
+		shadow_length,
+		&axis_aligned_bounding_cube,
+		NUMBEROF(bounding_cube),
+		bounding_cube);
+	rasterizer_environment_shadow_end();
+
+	return;
+}
+
+/* ---------- private code */

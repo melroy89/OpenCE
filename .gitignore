@@ -36,3 +36,11 @@ compile_commands.json
 *.bndb
 xbox/
 !source/**/xbox/
+
+# Original binaries
+orig/*/*
+!orig/*/.gitkeep
+
+# Slop
+.mcp.json
+.claude

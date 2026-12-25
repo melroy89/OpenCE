@@ -8,39 +8,30 @@ header included in hcex build.
 #define __COLOR_TABLE_GROUP_H
 #pragma once
 
-/* ---------- headers */
-
-#include "cseries/cseries.h"
-#include "math/real_math.h"
-#include "tag_files/tag_groups.h"
-
 /* ---------- constants */
 
 enum
 {
-	COLOR_TABLE_TAG = 'colo',
+	COLOR_TABLE_GROUP_TAG = 'colo',
+	COLOR_TABLE_GROUP_VERSION = 1
 };
 
 /* ---------- macros */
 
-#define color_table_definition_get(index) \
-	((struct color_table_definition *)tag_get(COLOR_TABLE_TAG, (index)))
+#define color_table_definition_get(index) ((struct color_table *)tag_get(COLOR_TABLE_GROUP_TAG, index)) /* fake name */
 
 /* ---------- structures */
 
 struct color_table_color
 {
-	char name[32];
+	char name[TAG_STRING_LENGTH+1];
 	real_argb_color real_color;
 };
 
-struct color_table_definition
+struct color_table
 {
-	struct tag_block colors;
+	struct tag_block colors;	// color_table_color
 };
-
-typedef char verify_color_table_color_size[
-	sizeof(struct color_table_color) == 0x30 ? 1 : -1];
 
 /* ---------- prototypes/EXAMPLE.C */
 

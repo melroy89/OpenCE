@@ -1,215 +1,92 @@
 /*
 FLAGS.C
-
-symbols in this file:
-00121090 00b0:
-	_flag_datum_get_vertex (0000)
-00121140 00c0:
-	_flag_datum_get_cell (0000)
-00121200 0030:
-	_flags_initialize (0000)
-00121230 0010:
-	_flags_initialize_for_new_map (0000)
-00121240 0010:
-	_flags_dispose_from_old_map (0000)
-00121250 0020:
-	_flags_dispose (0000)
-00121270 0120:
-	_flag_tesselate_region (0000)
-00121390 0020:
-	_flag_delete (0000)
-001213B0 02a0:
-	_flag_update_attachment (0000)
-00121650 00d0:
-	_flag_set_attachment_shape (0000)
-00121720 00f0:
-	_flag_set_trailing_shape (0000)
-00121810 04a0:
-	_flag_update (0000)
-00121CB0 0840:
-	_flag_render_proper (0000)
-001224F0 0180:
-	_flag_new (0000)
-00122670 0080:
-	_flag_render (0000)
-001226F0 00a0:
-	_flags_update (0000)
-00288F18 001d:
-	??_C@_0BN@NBECLHNE@y?$DO?$DN0?5?$CG?$CG?5y?$DMdefinition?9?$DOheight?$AA@ (0000)
-00288F38 001c:
-	??_C@_0BM@BBBAMOGB@x?$DO?$DN0?5?$CG?$CG?5x?$DMdefinition?9?$DOwidth?$AA@ (0000)
-00288F54 0013:
-	??_C@_0BD@JPECIJNC@flag?5?$CG?$CG?5definition?$AA@ (0000)
-00288F68 0027:
-	??_C@_0CH@MIJJCHGH@c?3?2halo?2SOURCE?2objects?2widgets?2f@ (0000)
-00288F90 001f:
-	??_C@_0BP@EGJJCFHH@y?$DO?$DN0?5?$CG?$CG?5y?$DMdefinition?9?$DOheight?91?$AA@ (0000)
-00288FB0 001e:
-	??_C@_0BO@PGPCHGEA@x?$DO?$DN0?5?$CG?$CG?5x?$DMdefinition?9?$DOwidth?91?$AA@ (0000)
-00288FD0 001f:
-	??_C@_0BP@CFMNJLHE@couldn?8t?5allocate?5flag?5globals?$AA@ (0000)
-00288FF0 0005:
-	??_C@_04DNPGJOMD@flag?$AA@ (0000)
-00288FF8 0004:
-	__real@3927c5ac (0000)
-00288FFC 0004:
-	__real@39d1b717 (0000)
-00289000 0014:
-	??_C@_0BE@KKEACJGN@i?$DMmaximum_triangles?$AA@ (0000)
 */
 
 /* ---------- headers */
 
-#include "objects/widgets/flags.h"
-
-#include "cseries/cseries.h"
-#include "cseries/errors.h"
-#include "game/game.h"
-#include "memory/data.h"
-#include "objects/object_definitions.h"
-#include "objects/objects.h"
-#include "physics/point_physics.h"
-#include "rasterizer/rasterizer.h"
-#include "rasterizer/rasterizer_geometry.h"
-#include "rasterizer/rasterizer_model_types.h"
-#include "rasterizer/rasterizer_models.h"
-#include "saved games/game_state.h"
-#include "scenario/scenario.h"
-#include "shaders/shader_definitions.h"
-#include "shaders/shaders.h"
-#include "tag_files/tag_groups.h"
+#include "cseries.h"
+#include "flags.h"
+#include "objects.h"
+#include "collision_bsp.h"
+#include "render.h"
+#include "rasterizer.h"
+#include "game_state.h"
+#include "shaders.h"
+#include "physics.h"
+#include "point_physics.h"
 
 /* ---------- constants */
 
 enum
 {
-	MAXIMUM_FLAG_WIDTH = 40,
-	MAXIMUM_FLAG_VERTICES = 225,
-	MAXIMUM_FLAG_CELLS = 196,
+	MAXIMUM_FLAG_VERTEX_AREA = 225,
+	MAXIMUM_FLAG_CELL_AREA = 196,
 	MAXIMUM_FLAG_HEIGHT = 40,
-	MAXIMUM_FLAG_ATTACHMENT_POINTS = 5,
-	NUMBER_OF_FLAG_NEIGHBORS = 3,
+	FLAG_MATERIAL_COUNT = 1,
 };
 
-enum trailing_edge_shape
+enum
 {
-	_trailing_edge_shape_flat,
-	_trailing_edge_shape_concave_triangular,
-	_trailing_edge_shape_convex_triangular,
-	_trailing_edge_shape_trapezoid_short_top,
-	_trailing_edge_shape_trapezoid_short_bottom
-};
-
-enum attached_edge_shape
-{
-	_attached_edge_shape_flat,
-	_attached_edge_shape_triangular_notch
-};
-
-enum tesselate
-{
-	_tesselate_both,
+	_tesselate_both = 0,
 	_tesselate_none,
 	_tesselate_top_left,
 	_tesselate_bottom_left,
 	_tesselate_top_right,
-	_tesselate_bottom_right
+	_tesselate_bottom_right,
 };
+
+enum
+{
+	MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS = 3,
+	MAXIMUM_FLAGS_PER_MAP = 2,
+};
+
+#define FLAG_RENDER_CATCH_UP_UPDATE_THRESHOLD 5				/* fake name */
+#define FLAG_RENDER_CATCH_UP_DT 5.f							/* fake name */
+#define FLAG_VERTEX_RADIUS 0.02f							/* fake name */
 
 /* ---------- macros */
 
-#define FLAG_TAG 'flag'
-
-#define flag_get(index) \
-	((struct flag_datum_prefix *)datum_get(flag_data, (index)))
-#define flag_definition_get(index) \
-	((struct flag_definition *)tag_get(FLAG_TAG, (index)))
+#define flag_get(index) ((struct flag_datum *)datum_get(flag_data, (index))) /* fake name */
+#define flag_try_and_get(index) ((struct flag_datum *)datum_try_and_get(flag_data, (index))) /* fake name */
 
 /* ---------- structures */
 
-struct flag_datum_prefix
+struct flag_vertex_datum
 {
-	struct datum_header header;
-	boolean noop;
+	real_point3d p;
+	real_vector3d v;
+};
+
+struct flag_cell_datum
+{
+	short tesselation;
+};
+
+struct flag_datum
+{
+	short identifier;
+	boolean error;
 	boolean initialized;
 	boolean update_state;
-	byte pad5;
 	short updates_since_last_render;
 	long object_index;
 	long definition_index;
 	real_point3d first_attachment;
-	struct flag_vertex_datum
-	{
-		real_point3d position;
-		real_vector3d velocity;
-	} vertices[MAXIMUM_FLAG_VERTICES];
-	struct flag_cell_datum
-	{
-		short tesselation;
-	} cells[MAXIMUM_FLAG_CELLS];
-};
-
-struct flag_attachment_point
-{
-	short height_to_next_attachment;
-	short pad2;
-	long unused[4];
-	char marker_name[32];
-};
-
-struct flag_definition
-{
-	unsigned long flags;
-	short trailing_edge_shape;
-	short trailing_edge_offset;
-	short attached_edge_shape;
-	short padA;
-	short width;
-	short height;
-	real cell_width_scale;
-	real cell_height_scale;
-	struct tag_reference shader_red;
-	struct tag_reference physics;
-	real wind_noise;
-	long unused3C[2];
-	struct tag_reference shader_blue;
-	struct tag_block attachment_points;
+	struct flag_vertex_datum vertices[MAXIMUM_FLAG_VERTEX_AREA];
+	struct flag_cell_datum cells[MAXIMUM_FLAG_CELL_AREA];
 };
 
 /* ---------- prototypes */
 
-void flag_update(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *flag_definition,
-	real time);
-void flag_render_proper(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	struct render_lighting const *lighting,
-	struct render_animation const *animation);
-struct flag_vertex_datum *flag_datum_get_vertex(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	short x,
-	short y);
-struct flag_cell_datum *flag_datum_get_cell(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	short x,
-	short y);
-void flag_tesselate_region(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag,
-	short x,
-	short y,
-	short size,
-	short tesselation);
-void flag_set_attachment_shape(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag);
-void flag_set_trailing_shape(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag);
+struct flag_vertex_datum *flag_datum_get_vertex(struct flag_datum *flag, struct flag_definition const *definition, short x, short y);
+struct flag_cell_datum *flag_datum_get_cell(struct flag_datum *flag, struct flag_definition const *definition, short x, short y);
+void flag_set_attachment_shape(struct flag_definition const *flag_definition, struct flag_datum *flag);
+void flag_set_trailing_shape(struct flag_definition const *flag_definition, struct flag_datum *flag);
+void flag_tesselate_region(struct flag_definition const *flag_definition, struct flag_datum *flag, short x, short y, short size, short tesselation);
+void flag_update(struct flag_datum *flag, struct flag_definition const *flag_definition, real time);
+void flag_update_attachment(struct flag_datum *flag, struct flag_definition const *flag_definition, struct location *attachment_location, real_point3d *attachment_points, real_point3d *attachment_force_points, short *attachment_y, short *y_attachments);
+void flag_render_proper(struct flag_datum *flag, struct flag_definition const *flag_definition, struct render_lighting const *lighting, struct render_animation const *animation);
 
 /* ---------- globals */
 
@@ -217,12 +94,41 @@ struct data_array *flag_data;
 
 /* ---------- public code */
 
+struct flag_vertex_datum *flag_datum_get_vertex(
+	struct flag_datum *flag,
+	struct flag_definition const *definition,
+	short x,
+	short y)
+{
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 96, flag && definition);
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 97, x>=0 && x<definition->width);
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 98, y>=0 && y<definition->height);
+
+	return &flag->vertices[x * definition->height + y];
+}
+
+struct flag_cell_datum *flag_datum_get_cell(
+	struct flag_datum *flag,
+	struct flag_definition const *definition,
+	short x,
+	short y)
+{
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 109, flag && definition);
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 110, x>=0 && x<definition->width-1);
+	match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 111, y>=0 && y<definition->height-1);
+
+	return &flag->cells[x * (definition->height - 1) + y];
+}
+
 void flags_initialize(
 	void)
 {
-	flag_data = game_state_data_new("flag", 2, 0x16BC);
+	flag_data = game_state_data_new("flag", MAXIMUM_FLAGS_PER_MAP, sizeof(struct flag_datum));
+
 	if (!flag_data)
+	{
 		error(_error_immediate, "couldn't allocate flag globals");
+	}
 
 	return;
 }
@@ -247,7 +153,188 @@ void flags_dispose(
 	void)
 {
 	if (flag_data)
+	{
 		flag_data = NULL;
+	}
+
+	return;
+}
+
+long flag_new(
+	long flag_definition_index)
+{
+	struct scenario *scenario = global_scenario_get();
+	long flag_index = NONE;
+
+	if (flag_definition_index != NONE)
+	{
+		struct flag_definition *definition = flag_definition_get(flag_definition_index);
+
+		flag_index = datum_new(flag_data);
+
+		if (flag_index != NONE)
+		{
+			struct flag_datum *flag = flag_get(flag_index);
+
+			if (definition->width * definition->height < MAXIMUM_FLAG_VERTEX_AREA &&
+				definition->width < MAXIMUM_FLAG_HEIGHT &&
+				definition->shader_blue.index != NONE)
+			{
+				short x;
+				short y;
+
+				flag->error = FALSE;
+				flag->initialized = FALSE;
+				flag->object_index = NONE;
+				flag->definition_index = flag_definition_index;
+				flag->first_attachment.z = 0.f;
+				flag->first_attachment.y = 0.f;
+				flag->first_attachment.x = 0.f;
+
+				for (x = 0; x < definition->width; x++)
+				{
+					for (y = 0; y < definition->height; y++)
+					{
+						struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, definition, x, y);
+
+						vertex->p = *global_origin3d;
+						vertex->v = *global_zero_vector3d;
+
+						if (x < definition->width - 1 && y < definition->height - 1)
+						{
+							struct flag_cell_datum *cell = flag_datum_get_cell(flag, definition, x, y);
+
+							cell->tesselation = _tesselate_both;
+						}
+					}
+				}
+
+				flag_set_attachment_shape(definition, flag);
+				flag_set_trailing_shape(definition, flag);
+			}
+			else
+			{
+				flag->error = TRUE;
+			}
+		}
+	}
+
+	return flag_index;
+}
+
+void flag_set_attachment_shape(
+	struct flag_definition const *flag_definition,
+	struct flag_datum *flag)
+{
+	if (flag_definition->attached_edge_shape)
+	{
+		short attachment_index;
+		short y;
+
+		for (attachment_index = 0, y = 0;
+			attachment_index < flag_definition->attachment_points.count && y < flag_definition->height;
+			attachment_index++)
+		{
+			struct flag_attachment_point *attachment_point = TAG_BLOCK_GET_ELEMENT(
+				&flag_definition->attachment_points,
+				attachment_index,
+				struct flag_attachment_point);
+			short even_height = PIN(attachment_point->height_to_next_attachment, 0, flag_definition->height - y) & ~MASK(1);
+			short half_height = even_height >> 1;
+
+			flag_tesselate_region(
+				flag_definition,
+				flag,
+				0,
+				y,
+				half_height,
+				_tesselate_top_right);
+			flag_tesselate_region(
+				flag_definition,
+				flag,
+				0,
+				y + half_height,
+				half_height,
+				_tesselate_bottom_right);
+			y += even_height;
+		}
+	}
+
+	return;
+}
+
+void flag_set_trailing_shape(
+	struct flag_definition const *flag_definition,
+	struct flag_datum *flag)
+{
+	if (flag_definition->trailing_edge_shape)
+	{
+		short size = flag_definition->trailing_edge_shape == _trailing_edge_shape_trapezoid_short_top ||
+			flag_definition->trailing_edge_shape == _trailing_edge_shape_trapezoid_short_bottom ?
+			flag_definition->height - 1 :
+			flag_definition->height >> 1;
+		short x = FLOOR(flag_definition->width - size + flag_definition->trailing_edge_offset - 1, 0);
+
+		if (flag_definition->trailing_edge_shape == _trailing_edge_shape_trapezoid_short_top)
+		{
+			flag_tesselate_region(flag_definition, flag, x, 0, size, _tesselate_bottom_left);
+		}
+		else if (flag_definition->trailing_edge_shape == _trailing_edge_shape_trapezoid_short_bottom)
+		{
+			flag_tesselate_region(flag_definition, flag, x, 0, size, _tesselate_top_left);
+		}
+		else if (flag_definition->trailing_edge_shape == _trailing_edge_shape_concave_triangular)
+		{
+			flag_tesselate_region(flag_definition, flag, x, 0, size, _tesselate_top_left);
+			flag_tesselate_region(flag_definition, flag, x, size, size, _tesselate_bottom_left);
+		}
+		else if (flag_definition->trailing_edge_shape == _trailing_edge_shape_convex_triangular)
+		{
+			flag_tesselate_region(flag_definition, flag, x, 0, size, _tesselate_bottom_left);
+			flag_tesselate_region(flag_definition, flag, x, size, size, _tesselate_top_left);
+		}
+	}
+
+	return;
+}
+
+void flag_tesselate_region(
+	struct flag_definition const *flag_definition,
+	struct flag_datum *flag,
+	short x,
+	short y,
+	short size,
+	short tesselation)
+{
+	short i;
+
+	for (i = x; i < x + size; i++)
+	{
+		short j;
+
+		for (j = y; j < y + size; j++)
+		{
+			if (i >= 0 && j >= 0 && i < flag_definition->width - 1 && j < flag_definition->height - 1)
+			{
+				short u = (tesselation == _tesselate_top_right || tesselation == _tesselate_bottom_right) ? i - x : size - (i - x) - 1;
+				short v = (tesselation == _tesselate_top_right || tesselation == _tesselate_top_left) ? j - y : size - (j - y) - 1;
+				struct flag_cell_datum *cell = flag_datum_get_cell(flag, flag_definition, i, j);
+
+				if (u == v)
+				{
+					cell->tesselation = tesselation;
+				}
+				else if (u > v)
+				{
+					cell->tesselation = _tesselate_both;
+				}
+				else
+				{
+					cell->tesselation = _tesselate_none;
+				}
+			}
+		}
+	}
 
 	return;
 }
@@ -260,8 +347,36 @@ void flag_delete(
 	return;
 }
 
+void flag_render(
+	long object_index,
+	long flag_index,
+	struct render_lighting const *lighting,
+	struct render_animation const *animation)
+{
+	struct object_datum *object = object_get(object_index);
+	struct flag_datum *flag = flag_get(flag_index);
+	struct flag_definition *definition = flag_definition_get(flag->definition_index);
+
+	flag->object_index = object_index;
+
+	if (flag->updates_since_last_render > FLAG_RENDER_CATCH_UP_UPDATE_THRESHOLD || !flag->initialized)
+	{
+		flag_update(flag, definition, FLAG_RENDER_CATCH_UP_DT);
+		flag->initialized = TRUE;
+	}
+
+	flag->updates_since_last_render = 0;
+
+	if (!flag->error)
+	{
+		flag_render_proper(flag, definition, lighting, animation);
+	}
+
+	return;
+}
+
 void flags_update(
-	real delta)
+	real dt)
 {
 	long flag_index;
 
@@ -269,224 +384,38 @@ void flags_update(
 		flag_index != NONE;
 		flag_index = data_next_index(flag_data, flag_index))
 	{
-		struct flag_datum_prefix *flag = flag_get(flag_index);
-		struct flag_definition *definition =
-			flag_definition_get(flag->definition_index);
+		struct flag_datum *flag = flag_get(flag_index);
+		struct flag_definition *definition = flag_definition_get(flag->definition_index);
 
 		flag->updates_since_last_render++;
+
 		if (flag->object_index != NONE &&
-			flag->updates_since_last_render < 5 &&
-			delta != 0.0f)
+			flag->updates_since_last_render < FLAG_RENDER_CATCH_UP_UPDATE_THRESHOLD &&
+			dt != 0.f)
 		{
-			flag_update(flag, definition, delta);
+			flag_update(flag, definition, dt);
 		}
 	}
-
-	return;
-}
-
-void flag_render(
-	long object_index,
-	long flag_index,
-	struct render_lighting const *lighting,
-	struct render_animation const *animation)
-{
-	struct flag_datum_prefix *flag;
-	struct flag_definition *definition;
-
-	object_get(object_index);
-	flag = flag_get(flag_index);
-	definition = flag_definition_get(flag->definition_index);
-	flag->object_index = object_index;
-
-	if (flag->updates_since_last_render > 5 || !flag->initialized)
-	{
-		flag_update(flag, definition, 5.0f);
-		flag->initialized = TRUE;
-	}
-
-	flag->updates_since_last_render = 0;
-	if (!flag->noop)
-		flag_render_proper(flag, definition, lighting, animation);
-
-	return;
-}
-
-long flag_new(
-	long definition_index)
-{
-	long flag_index;
-
-	global_scenario_get();
-
-	flag_index = NONE;
-	if (definition_index != NONE)
-	{
-		struct flag_definition *definition = flag_definition_get(definition_index);
-
-		flag_index = datum_new(flag_data);
-		if (flag_index != NONE)
-		{
-			struct flag_datum_prefix *flag = flag_get(flag_index);
-
-			if (definition->height * definition->width >= MAXIMUM_FLAG_VERTICES ||
-				definition->width >= MAXIMUM_FLAG_WIDTH ||
-				definition->shader_blue.index == NONE)
-			{
-				flag->noop = TRUE;
-			}
-			else
-			{
-				short x;
-				short y;
-
-				flag->noop = FALSE;
-				flag->initialized = FALSE;
-				flag->object_index = NONE;
-				flag->definition_index = definition_index;
-				flag->first_attachment.x = flag->first_attachment.y = flag->first_attachment.z = 0.0f;
-
-				for (x = 0; x < definition->width; x++)
-				{
-					for (y = 0; y < definition->height; y++)
-					{
-						struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, definition, x, y);
-
-						vertex->position = *global_origin3d;
-						vertex->velocity = *global_zero_vector3d;
-						if (x < definition->width - 1 && y < definition->height - 1)
-							flag_datum_get_cell(flag, definition, x, y)->tesselation = _tesselate_both;
-					}
-				}
-
-				flag_set_attachment_shape(definition, flag);
-				flag_set_trailing_shape(definition, flag);
-			}
-		}
-	}
-
-	return flag_index;
-}
-
-void flag_update_attachment(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	struct location *location,
-	real_point3d *attachment_points,
-	real_point3d *attachment_force_points,
-	short *attachment_y,
-	short *y_attachments)
-{
-	struct object_marker marker;
-	real_vector3d delta;
-	short i;
-	short y;
-
-	for (i = 0; i < definition->attachment_points.count; i++)
-	{
-		struct flag_attachment_point *point = TAG_BLOCK_GET_ELEMENT(
-			&definition->attachment_points,
-			i,
-			struct flag_attachment_point);
-
-		object_get_marker_by_name(flag->object_index, point->marker_name, &marker, 1);
-		attachment_points[i] = marker.matrix.position;
-	}
-
-	scenario_location_from_point(location, attachment_points);
-
-	if (flag->noop)
-		return;
-
-	for (y = 0; y < definition->height; y++)
-		y_attachments[y] = NONE;
-
-	y = 0;
-	for (i = 0; i < definition->attachment_points.count; i++)
-	{
-		struct flag_attachment_point *point;
-		short span;
-		short y_end;
-		short row_start;
-
-		if (y >= definition->height)
-			break;
-
-		point = TAG_BLOCK_GET_ELEMENT(
-			&definition->attachment_points,
-			i,
-			struct flag_attachment_point);
-		span = PIN(point->height_to_next_attachment, 0, definition->height - y) & ~1;
-		y_end = y + span;
-
-		attachment_y[i] = y;
-		y_attachments[y] = i;
-		row_start = y;
-
-		for (; y <= y_end; y++)
-		{
-			real t = ((real)y - row_start) / ((real)y_end - row_start);
-			real_point3d *from = &attachment_points[i];
-			real_point3d *to = &attachment_points[i + 1];
-			real_point3d *force_point = &attachment_force_points[y];
-
-			force_point->x = from->x * (1.0f - t) + to->x * t;
-			force_point->y = from->y * (1.0f - t) + to->y * t;
-			force_point->z = from->z * (1.0f - t) + to->z * t;
-		}
-
-		y--;
-	}
-
-	delta.i = attachment_points->x - flag->first_attachment.x;
-	delta.j = attachment_points->y - flag->first_attachment.y;
-	delta.k = attachment_points->z - flag->first_attachment.z;
-
-	/*
-	 * BUG (original): integer truncation makes this an effective two-unit
-	 * threshold, as in antenna_update_attachment. A non-matching correctness
-	 * fix would compare fabs(delta.i), fabs(delta.j), and fabs(delta.k)
-	 * directly against 1.0f.
-	 */
-	if ((real)abs((long)delta.i) > 1.0f ||
-		(real)abs((long)delta.j) > 1.0f ||
-		(real)abs((long)delta.k) > 1.0f)
-	{
-		short x;
-
-		for (x = 0; x < definition->width; x++)
-		{
-			for (y = 0; y < definition->height; y++)
-			{
-				struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, definition, x, y);
-
-				vertex->position.x += delta.i;
-				vertex->position.y += delta.j;
-				vertex->position.z += delta.k;
-			}
-		}
-	}
-
-	flag->first_attachment = *attachment_points;
 
 	return;
 }
 
 void flag_update(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *flag_definition,
+	struct flag_datum *flag,
+	struct flag_definition const *flag_definition,
 	real time)
 {
-	short weather_palette_index;
-	real_point3d attachment_points[MAXIMUM_FLAG_ATTACHMENT_POINTS];
-	short attachment_y[MAXIMUM_FLAG_ATTACHMENT_POINTS];
+	short x;
+	short forward = flag->update_state == 0;
 	struct location attachment_location;
+	real_point3d attachment_points[MAXIMUM_NUMBER_OF_ATTACHMENT_POINTS];
 	real_point3d attachment_force_points[MAXIMUM_FLAG_HEIGHT];
+	short attachment_y[MAXIMUM_NUMBER_OF_ATTACHMENT_POINTS];
 	short y_attachments[MAXIMUM_FLAG_HEIGHT];
-	boolean under_water;
-	short new_update_state = !flag->update_state;
+	struct object_datum *object = object_get(flag->object_index);
+	boolean underwater;
+	short weather_palette_index;
 
-	object_get(flag->object_index);
 	flag_update_attachment(
 		flag,
 		flag_definition,
@@ -495,19 +424,18 @@ void flag_update(
 		attachment_force_points,
 		attachment_y,
 		y_attachments);
-	under_water = scenario_location_underwater(
+	underwater = scenario_location_underwater(
 		&attachment_location,
 		&attachment_points[flag_definition->attachment_points.count - 1],
 		&weather_palette_index);
 
-	if (!flag->noop)
+	if (!flag->error)
 	{
-		real parent_distances[NUMBER_OF_FLAG_NEIGHBORS];
-		point2d const parent_deltas[NUMBER_OF_FLAG_NEIGHBORS] = {{-1, 0}, {0, 1}, {0, -1}};
-		short column;
+		point2d const parent_deltas[MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS] = { { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		real parent_distances[MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS];
 		short i;
 
-		for (i = 0; i < NUMBER_OF_FLAG_NEIGHBORS; i++)
+		for (i = 0; i < MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS; i++)
 		{
 			real_vector2d parent_vector;
 
@@ -516,40 +444,47 @@ void flag_update(
 			parent_distances[i] = magnitude2d(&parent_vector);
 		}
 
-		for (column = 0; column < flag_definition->width; column++)
+		for (x = 0; x < flag_definition->width; x++)
 		{
-			short delta = new_update_state ? 1 : -1;
 			short y;
+			short step = forward ? 1 : -1;
 
-			for (y = new_update_state ? 0 : flag_definition->height - 1;
-				new_update_state ? y < flag_definition->height : y > 0;
-				y += delta)
+			for (y = forward ? 0 : flag_definition->height - 1;
+				forward ? y < flag_definition->height : y > 0;
+				y += step)
 			{
-				short attachment_index_for_row = y_attachments[y];
-				struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, flag_definition, column, y);
-				short estimated_position_count = 0;
-				unsigned long physics_flags = FLAG(_point_physics_ignore_position_bit);
-				real_point3d new_position;
-				struct location new_location;
+				short attachment_index = y_attachments[y];
+				struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, flag_definition, x, y);
 				real_vector3d turbulence;
 				real wind_scale;
+				real_point3d new_position;
+				struct location new_location;
+				short estimated_position_count = 0;
+				real_point3d estimated_positions[MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS];
+				unsigned long physics_flags = FLAG(_point_physics_ignore_position_bit);
 
-				if (!under_water)
+				if (!underwater)
 				{
-					wind_scale = point_physics_definition_get(flag_definition->physics.index)->air_friction *
-						flag_definition->wind_noise * 0.0004f;
+					wind_scale = flag_definition->wind_noise *
+						point_physics_definition_get(flag_definition->physics.index)->air_friction *
+						0.02f *
+						0.02f;
 				}
 				else
 				{
-					wind_scale = point_physics_definition_get(flag_definition->physics.index)->water_friction *
-						flag_definition->wind_noise * 0.00016f;
+					wind_scale = 0.4f *
+						flag_definition->wind_noise *
+						point_physics_definition_get(flag_definition->physics.index)->water_friction *
+						0.02f *
+						0.02f;
 					SET_FLAG(physics_flags, _point_physics_ignore_position_under_water_bit, TRUE);
 				}
 
 				local_random_direction3d(&turbulence);
-				scale_vector3d(&turbulence, wind_scale, &turbulence);
-
-				new_position = vertex->position;
+				turbulence.i *= wind_scale;
+				turbulence.j *= wind_scale;
+				turbulence.k *= wind_scale;
+				new_position = vertex->p;
 				new_location = attachment_location;
 				point_physics_update(
 					physics_flags,
@@ -557,76 +492,90 @@ void flag_update(
 					&new_location,
 					weather_palette_index,
 					&new_position,
-					&vertex->velocity,
+					&vertex->v,
 					&turbulence,
 					NULL,
 					NULL,
-					0.02f,
+					FLAG_VERTEX_RADIUS,
 					time);
 
-				if (column == 0 && attachment_index_for_row != NONE)
+				if (!x && attachment_index != NONE)
 				{
-					new_position = attachment_points[attachment_index_for_row];
+					new_position = attachment_points[attachment_index];
 				}
 				else
 				{
-					real_point3d estimated_positions[NUMBER_OF_FLAG_NEIGHBORS];
-					real one_over_n;
+					short i;
 
-					for (i = 0; i < NUMBER_OF_FLAG_NEIGHBORS; i++)
+					for (i = 0; i < MAXIMUM_NUMBER_OF_ESTIMATED_POSITIONS; i++)
 					{
-						short neighbor_column = column + parent_deltas[i].x;
-						short neighbor_row = y + parent_deltas[i].y;
+						short parent_x = parent_deltas[i].x + x;
+						short parent_y = parent_deltas[i].y + y;
 
-						if (neighbor_column >= 0 && neighbor_column < flag_definition->width &&
-							neighbor_row >= 0 && neighbor_row < flag_definition->height)
+						if (parent_x >= 0 &&
+							parent_x < flag_definition->width &&
+							parent_y >= 0 &&
+							parent_y < flag_definition->height)
 						{
-							struct flag_vertex_datum *neighbor = flag_datum_get_vertex(flag, flag_definition, neighbor_column, neighbor_row);
+							struct flag_vertex_datum *parent_vertex = flag_datum_get_vertex(
+								flag,
+								flag_definition,
+								parent_x,
+								parent_y);
 							real_vector3d parent;
 
-							parent.i = new_position.x - neighbor->position.x;
-							parent.j = new_position.y - neighbor->position.y;
-							parent.k = new_position.z - neighbor->position.z;
+							parent.i = new_position.x - parent_vertex->p.x;
+							parent.j = new_position.y - parent_vertex->p.y;
+							parent.k = new_position.z - parent_vertex->p.z;
 							normalize3d(&parent);
-							estimated_positions[estimated_position_count].x = neighbor->position.x + parent.i * parent_distances[i];
-							estimated_positions[estimated_position_count].y = neighbor->position.y + parent.j * parent_distances[i];
-							estimated_positions[estimated_position_count].z = neighbor->position.z + parent.k * parent_distances[i];
+							estimated_positions[estimated_position_count].x = parent_distances[i] * parent.i + parent_vertex->p.x;
+							estimated_positions[estimated_position_count].y = parent_distances[i] * parent.j + parent_vertex->p.y;
+							estimated_positions[estimated_position_count].z = parent_distances[i] * parent.k + parent_vertex->p.z;
 							estimated_position_count++;
 						}
 					}
 
-					one_over_n = 0.0f;
-					new_position.x = new_position.y = new_position.z = 0.0f;
-					for (i = 0; i < estimated_position_count; i++)
 					{
-						real weight = (column != 0 && i == 0) ? 4.0f : 1.0f;
+						short estimated_position_index;
+						real total_weight = 0.f;
 
-						new_position.x += weight * estimated_positions[i].x;
-						new_position.y += weight * estimated_positions[i].y;
-						new_position.z += weight * estimated_positions[i].z;
-						one_over_n += weight;
+						new_position.z = 0.f;
+						new_position.y = new_position.z;
+						new_position.x = new_position.y;
+
+						for (estimated_position_index = 0;
+							estimated_position_index < estimated_position_count;
+							estimated_position_index++)
+						{
+							real weight = (x && !estimated_position_index) ? 4.f : 1.f;
+
+							new_position.x += weight * estimated_positions[estimated_position_index].x;
+							new_position.y += weight * estimated_positions[estimated_position_index].y;
+							new_position.z += weight * estimated_positions[estimated_position_index].z;
+							total_weight += weight;
+						}
+
+						if (!x)
+						{
+							real weight = 4.f;
+
+							new_position.x += weight * attachment_force_points[y].x;
+							new_position.y += weight * attachment_force_points[y].y;
+							new_position.z += weight * attachment_force_points[y].z;
+							total_weight += weight;
+						}
+
+						total_weight = 1.f / total_weight;
+						new_position.x *= total_weight;
+						new_position.y *= total_weight;
+						new_position.z *= total_weight;
 					}
-
-					if (column == 0)
-					{
-						real weight = 4.0f;
-
-						new_position.x += weight * attachment_force_points[y].x;
-						new_position.y += weight * attachment_force_points[y].y;
-						new_position.z += weight * attachment_force_points[y].z;
-						one_over_n += weight;
-					}
-
-					one_over_n = 1.0f / one_over_n;
-					new_position.x *= one_over_n;
-					new_position.y *= one_over_n;
-					new_position.z *= one_over_n;
 				}
 
-				vertex->velocity.i = (new_position.x - vertex->position.x) / time;
-				vertex->velocity.j = (new_position.y - vertex->position.y) / time;
-				vertex->velocity.k = (new_position.z - vertex->position.z) / time;
-				vertex->position = new_position;
+				vertex->v.i = (new_position.x - vertex->p.x) / time;
+				vertex->v.j = (new_position.y - vertex->p.y) / time;
+				vertex->v.k = (new_position.z - vertex->p.z) / time;
+				vertex->p = new_position;
 			}
 		}
 	}
@@ -634,259 +583,294 @@ void flag_update(
 	return;
 }
 
-/* ---------- private code */
-
-struct flag_vertex_datum *flag_datum_get_vertex(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	short x,
-	short y)
+void flag_update_attachment(
+	struct flag_datum *flag,
+	struct flag_definition const *flag_definition,
+	struct location *attachment_location,
+	real_point3d *attachment_points,
+	real_point3d *attachment_force_points,
+	short *attachment_y,
+	short *y_attachments)
 {
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		96,
-		flag && definition);
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		97,
-		x>=0 && x<definition->width);
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		98,
-		y>=0 && y<definition->height);
+	real const maximum_displacement = 1.f;
+	short attachment_index;
+	short y;
 
-	return &flag->vertices[x * definition->height + y];
-}
+	for (attachment_index = 0; attachment_index < flag_definition->attachment_points.count; attachment_index++)
+	{
+		struct flag_attachment_point *attachment_point = TAG_BLOCK_GET_ELEMENT(
+			&flag_definition->attachment_points,
+			attachment_index,
+			struct flag_attachment_point);
+		struct object_marker marker;
 
-struct flag_cell_datum *flag_datum_get_cell(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
-	short x,
-	short y)
-{
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		109,
-		flag && definition);
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		110,
-		x>=0 && x<definition->width-1);
-	match_assert(
-		"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-		111,
-		y>=0 && y<definition->height-1);
+		object_get_marker_by_name(flag->object_index, attachment_point->marker_name, &marker, 1);
+		attachment_points[attachment_index] = marker.matrix.position;
+	}
 
-	return &flag->cells[x * (definition->height - 1) + y];
+	scenario_location_from_point(attachment_location, attachment_points);
+
+	if (!flag->error)
+	{
+		for (y = 0; y < flag_definition->height; y++)
+		{
+			y_attachments[y] = NONE;
+		}
+
+		for (attachment_index = 0, y = 0;
+			attachment_index < flag_definition->attachment_points.count && y < flag_definition->height;
+			attachment_index++)
+		{
+			struct flag_attachment_point *attachment_point = TAG_BLOCK_GET_ELEMENT(
+				&flag_definition->attachment_points,
+				attachment_index,
+				struct flag_attachment_point);
+			short height = PIN(attachment_point->height_to_next_attachment, 0, flag_definition->height - y) & ~MASK(1);
+			short first_y = y;
+			short last_y = first_y + height;
+
+			attachment_y[attachment_index] = y;
+			y_attachments[y] = attachment_index;
+
+			for (; y <= last_y; y++)
+			{
+				real t = ((real)y - (real)first_y) / ((real)last_y - (real)first_y);
+				real one_minus_t = 1.f - t;
+
+				attachment_force_points[y].x = one_minus_t * attachment_points[attachment_index].x +
+					t * attachment_points[attachment_index + 1].x;
+				attachment_force_points[y].y = one_minus_t * attachment_points[attachment_index].y +
+					t * attachment_points[attachment_index + 1].y;
+				attachment_force_points[y].z = one_minus_t * attachment_points[attachment_index].z +
+					t * attachment_points[attachment_index + 1].z;
+			}
+
+			y--;
+		}
+
+		{
+			real_vector3d attachment_displacement;
+
+			attachment_displacement.i = attachment_points[0].x - flag->first_attachment.x;
+			attachment_displacement.j = attachment_points[0].y - flag->first_attachment.y;
+			attachment_displacement.k = attachment_points[0].z - flag->first_attachment.z;
+
+			if (abs(attachment_displacement.i) > maximum_displacement ||
+				abs(attachment_displacement.j) > maximum_displacement ||
+				abs(attachment_displacement.k) > maximum_displacement)
+			{
+				short x;
+				short y;
+
+				for (x = 0; x < flag_definition->width; x++)
+				{
+					for (y = 0; y < flag_definition->height; y++)
+					{
+						struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, flag_definition, x, y);
+
+						vertex->p.x += attachment_displacement.i;
+						vertex->p.y += attachment_displacement.j;
+						vertex->p.z += attachment_displacement.k;
+					}
+				}
+			}
+
+			flag->first_attachment = attachment_points[0];
+		}
+	}
+
+	return;
 }
 
 void flag_render_proper(
-	struct flag_datum_prefix *flag,
-	struct flag_definition *definition,
+	struct flag_datum *flag,
+	struct flag_definition const *flag_definition,
 	struct render_lighting const *lighting,
 	struct render_animation const *animation)
 {
-	long shader_index;
+	struct object_datum *object = object_get(flag->object_index);
+	long shader_index = object->object.owner_team_index ? flag_definition->shader_blue.index : flag_definition->shader_red.index;
 	short maximum_triangles;
-	long triangle_buffer_index;
-	long vertex_buffer_index;
+	long dynamic_triangle_buffer_index;
+	long dynamic_vertex_buffer_index;
 
-	if (object_get(flag->object_index)->object.owner_team_index != _team_red)
-		shader_index = definition->shader_blue.index;
-	else
-		shader_index = definition->shader_red.index;
 	if (shader_index == NONE)
-		shader_index = definition->shader_blue.index;
+	{
+		shader_index = flag_definition->shader_blue.index;
+	}
 
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_flag;
-	maximum_triangles = (2 * definition->height - 2) * (definition->width - 1);
-	triangle_buffer_index = rasterizer_dynamic_triangles_new(maximum_triangles);
-	vertex_buffer_index = rasterizer_dynamic_vertices_new(
+	maximum_triangles = (flag_definition->width - 1) * (flag_definition->height - 1) * 2;
+	dynamic_triangle_buffer_index = rasterizer_dynamic_triangles_new(maximum_triangles);
+	dynamic_vertex_buffer_index = rasterizer_dynamic_vertices_new(
 		_rasterizer_vertex_type_model_compressed,
-		definition->width * definition->height);
-	if (triangle_buffer_index != NONE && vertex_buffer_index != NONE)
+		flag_definition->height * flag_definition->width);
+
+	if (dynamic_triangle_buffer_index != NONE && dynamic_vertex_buffer_index != NONE)
 	{
-		struct model_vertex_compressed *vertices;
-		short *triangles;
-		real one_over_width;
-		real one_over_height;
-		struct model_vertex_uncompressed vertex;
-		struct rasterizer_model_begin_parameters parameters;
-		struct shader *shader;
-		struct flag_vertex_datum *corner00;
-		struct flag_vertex_datum *corner10;
-		struct flag_vertex_datum *corner01;
-		struct flag_vertex_datum *corner11;
-		short vertex_index;
-		short i;
-		short x;
-		short y;
+		struct object_datum *parent_object = object_get(flag->object_index);
+		struct object_definition *object_definition = object_definition_get(parent_object->definition_index);
+		struct model_vertex_compressed *vertices = rasterizer_dynamic_vertices_lock(dynamic_vertex_buffer_index);
+		struct rasterizer_triangle *triangles = rasterizer_dynamic_triangles_lock(dynamic_triangle_buffer_index);
+		short triangle_count = 0;
 
-		object_definition_get(object_get(flag->object_index)->definition_index);
-		vertices = rasterizer_dynamic_vertices_lock(vertex_buffer_index);
-		triangles = rasterizer_dynamic_triangles_lock(triangle_buffer_index);
-		one_over_width = 1.0f / (definition->width - 1);
-		one_over_height = 1.0f / (definition->height - 1);
-		csmemset(&vertex, 0, sizeof(vertex));
-
-		for (x = 0, vertex_index = 0; x < definition->width; x++)
 		{
-			for (y = 0; y < definition->height; y++, vertex_index++)
+			struct model_vertex_uncompressed uncompressed_vertex;
+			short x;
+			short y;
+			short vertex_index;
+			real u_scale = 1.f / (flag_definition->width - 1);
+			real v_scale = 1.f / (flag_definition->height - 1);
+
+			memset(&uncompressed_vertex, 0, sizeof(uncompressed_vertex));
+
+			for (x = 0, vertex_index = x; x < flag_definition->width; x++)
 			{
-				struct flag_vertex_datum *point = flag_datum_get_vertex(flag, definition, x, y);
-				short x0 = x < definition->width - 1 ? x : x - 1;
-				short y0 = y < definition->height - 1 ? y : y - 1;
-				struct flag_vertex_datum *origin = flag_datum_get_vertex(flag, definition, x0, y0);
-				struct flag_vertex_datum *across = flag_datum_get_vertex(flag, definition, x0 + 1, y0);
-				struct flag_vertex_datum *down = flag_datum_get_vertex(flag, definition, x0, y0 + 1);
-				real_vector3d horizontal;
-				real_vector3d vertical;
-
-				vector_from_points3d(&origin->position, &across->position, &horizontal);
-				vector_from_points3d(&origin->position, &down->position, &vertical);
-				cross_product3d(&horizontal, &vertical, &vertex.normal);
-				normalize3d(&vertex.normal);
-
-				vertex.position = point->position;
-				vertex.texcoord.x = x * one_over_width;
-				vertex.texcoord.y = y * one_over_height;
-				rasterizer_geometry_compress_vertices(
-					_rasterizer_vertex_type_model_uncompressed,
-					1,
-					&vertices[vertex_index],
-					sizeof(struct model_vertex_compressed),
-					&vertex,
-					sizeof(struct model_vertex_uncompressed));
-			}
-		}
-
-		for (x = 0, i = 0; x < definition->width - 1; x++)
-		{
-			for (y = 0; y < definition->height - 1; y++)
-			{
-				switch (flag_datum_get_cell(flag, definition, x, y)->tesselation)
+				for (y = 0; y < flag_definition->height; y++, vertex_index++)
 				{
-					case _tesselate_both:
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							742,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y;
-						triangles[3 * i + 1] = definition->height * (x + 1) + y;
-						triangles[3 * i + 2] = definition->height * x + y + 1;
-						i++;
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							747,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y + 1;
-						triangles[3 * i + 1] = definition->height * (x + 1) + y;
-						triangles[3 * i + 2] = definition->height * (x + 1) + y + 1;
-						i++;
-						break;
+					struct flag_vertex_datum *vertex = flag_datum_get_vertex(flag, flag_definition, x, y);
+					short x0 = x < flag_definition->width - 1 ? x : x - 1;
+					short y0 = y < flag_definition->height - 1 ? y : y - 1;
+					struct flag_vertex_datum *vertex0 = flag_datum_get_vertex(flag, flag_definition, x0, y0);
+					struct flag_vertex_datum *vertex1 = flag_datum_get_vertex(flag, flag_definition, x0 + 1, y0);
+					struct flag_vertex_datum *vertex2 = flag_datum_get_vertex(flag, flag_definition, x0, y0 + 1);
+					real_vector3d v1;
+					real_vector3d v2;
 
-					case _tesselate_none:
-						break;
-
-					case _tesselate_top_left:
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							754,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y;
-						triangles[3 * i + 1] = definition->height * x + y + 1;
-						triangles[3 * i + 2] = definition->height * (x + 1) + y;
-						i++;
-						break;
-
-					case _tesselate_bottom_left:
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							761,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y;
-						triangles[3 * i + 1] = definition->height * x + y + 1;
-						triangles[3 * i + 2] = definition->height * (x + 1) + y + 1;
-						i++;
-						break;
-
-					case _tesselate_top_right:
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							768,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y;
-						triangles[3 * i + 1] = definition->height * (x + 1) + y + 1;
-						triangles[3 * i + 2] = definition->height * (x + 1) + y;
-						i++;
-						break;
-
-					case _tesselate_bottom_right:
-						match_assert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							775,
-							i<maximum_triangles);
-						triangles[3 * i + 0] = definition->height * x + y + 1;
-						triangles[3 * i + 1] = definition->height * (x + 1) + y + 1;
-						triangles[3 * i + 2] = definition->height * (x + 1) + y;
-						i++;
-						break;
-
-					default:
-						match_vassert(
-							"c:\\halo\\SOURCE\\objects\\widgets\\flags.c",
-							784,
-							FALSE,
-							NULL);
-						break;
+					vector_from_points3d(&vertex0->p, &vertex1->p, &v1);
+					vector_from_points3d(&vertex0->p, &vertex2->p, &v2);
+					cross_product3d(&v1, &v2, &uncompressed_vertex.normal);
+					normalize3d(&uncompressed_vertex.normal);
+					uncompressed_vertex.position.x = vertex->p.x;
+					uncompressed_vertex.position.y = vertex->p.y;
+					uncompressed_vertex.position.z = vertex->p.z;
+					uncompressed_vertex.texcoord.x = x * u_scale;
+					uncompressed_vertex.texcoord.y = y * v_scale;
+					rasterizer_geometry_compress_vertices(
+						_rasterizer_vertex_type_model_uncompressed,
+						1,
+						&vertices[vertex_index],
+						sizeof(*vertices),
+						&uncompressed_vertex,
+						sizeof(uncompressed_vertex));
 				}
 			}
 		}
 
-		rasterizer_dynamic_triangles_unlock(triangle_buffer_index);
-		rasterizer_dynamic_vertices_unlock(vertex_buffer_index);
-		shader = shader_definition_get(shader_index);
+		{
+			short x;
+			short y;
+			short i;
+
+			for (x = 0, i = x; x < flag_definition->width - 1; x++)
+			{
+				for (y = 0; y < flag_definition->height - 1; y++)
+				{
+					short tesselation = flag_datum_get_cell(flag, flag_definition, x, y)->tesselation;
+
+					switch (tesselation)
+					{
+					case _tesselate_both:
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 742, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = y + flag_definition->height * x;
+						triangles[i].vertex_indices[1] = y + flag_definition->height * (x + 1);
+						triangles[i].vertex_indices[2] = flag_definition->height * x + y + 1;
+						i++;
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 747, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = flag_definition->height * x + y + 1;
+						triangles[i].vertex_indices[1] = y + flag_definition->height * (x + 1);
+						triangles[i].vertex_indices[2] = flag_definition->height * (x + 1) + y + 1;
+						i++;
+						break;
+					case _tesselate_none:
+						break;
+					case _tesselate_top_left:
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 754, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = y + flag_definition->height * x;
+						triangles[i].vertex_indices[1] = flag_definition->height * x + y + 1;
+						triangles[i].vertex_indices[2] = y + flag_definition->height * (x + 1);
+						i++;
+						break;
+					case _tesselate_bottom_left:
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 761, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = y + flag_definition->height * x;
+						triangles[i].vertex_indices[1] = flag_definition->height * x + y + 1;
+						triangles[i].vertex_indices[2] = flag_definition->height * (x + 1) + y + 1;
+						i++;
+						break;
+					case _tesselate_top_right:
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 768, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = y + flag_definition->height * x;
+						triangles[i].vertex_indices[1] = flag_definition->height * (x + 1) + y + 1;
+						triangles[i].vertex_indices[2] = y + flag_definition->height * (x + 1);
+						i++;
+						break;
+					case _tesselate_bottom_right:
+						match_assert("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 775, i<maximum_triangles);
+						triangles[i].vertex_indices[0] = flag_definition->height * x + y + 1;
+						triangles[i].vertex_indices[1] = flag_definition->height * (x + 1) + y + 1;
+						triangles[i].vertex_indices[2] = y + flag_definition->height * (x + 1);
+						i++;
+						break;
+					default:
+						match_halt("c:\\halo\\SOURCE\\objects\\widgets\\flags.c", 784);
+					}
+				}
+			}
+
+			triangle_count = i;
+		}
+
+		rasterizer_dynamic_triangles_unlock(dynamic_triangle_buffer_index);
+		rasterizer_dynamic_vertices_unlock(dynamic_vertex_buffer_index);
 
 		{
+			struct shader *shader = shader_definition_get(shader_index);
+			struct rasterizer_model_begin_parameters parameters;
+			struct flag_vertex_datum *vertex00 = flag_datum_get_vertex(flag, flag_definition, 0, 0);
+			struct flag_vertex_datum *vertex10 = flag_datum_get_vertex(
+				flag,
+				flag_definition,
+				flag_definition->width - 1,
+				0);
+			struct flag_vertex_datum *vertex01 = flag_datum_get_vertex(
+				flag,
+				flag_definition,
+				0,
+				flag_definition->height - 1);
+			struct flag_vertex_datum *vertex11 = flag_datum_get_vertex(
+				flag,
+				flag_definition,
+				flag_definition->width - 1,
+				flag_definition->height - 1);
 			real_point3d centroid;
 
-			corner00 = flag_datum_get_vertex(flag, definition, 0, 0);
-			corner10 = flag_datum_get_vertex(flag, definition, definition->width - 1, 0);
-			corner01 = flag_datum_get_vertex(flag, definition, 0, definition->height - 1);
-			corner11 = flag_datum_get_vertex(
-				flag,
-				definition,
-				definition->width - 1,
-				definition->height - 1);
-			centroid.x = (corner11->position.x + corner01->position.x + corner10->position.x +
-				corner00->position.x) * 0.25f;
-			centroid.y = (corner11->position.y + corner01->position.y + corner10->position.y +
-				corner00->position.y) * 0.25f;
-			centroid.z = (corner11->position.z + corner01->position.z + corner10->position.z +
-				corner00->position.z) * 0.25f;
-
-			csmemset(&parameters, 0, sizeof(parameters));
-			parameters.unique_identifier = 1;
-			parameters.skinning.node_matrices = global_identity4x3;
+			centroid.x = (vertex00->p.x + vertex10->p.x + vertex01->p.x + vertex11->p.x) / 4.f;
+			centroid.y = (vertex00->p.y + vertex10->p.y + vertex01->p.y + vertex11->p.y) / 4.f;
+			centroid.z = (vertex00->p.z + vertex10->p.z + vertex01->p.z + vertex11->p.z) / 4.f;
+			memset(&parameters, 0, sizeof(parameters));
+			parameters.unique_id = 1;
 			parameters.skinning.node_matrix_count = 1;
+			parameters.skinning.node_matrices = (real_matrix4x3 *)global_identity4x3;
 			parameters.lighting = *lighting;
 			parameters.animation = *animation;
 			parameters.centroid = centroid;
-			parameters.base_map_scale.i = parameters.base_map_scale.j = 1.0f;
-
+			parameters.base_map_scale.j = 1.f;
+			parameters.base_map_scale.i = parameters.base_map_scale.j;
 			rasterizer_profile_enable(FALSE);
 			rasterizer_models_begin(FALSE);
 			rasterizer_model_begin(&parameters, FALSE);
+
 			if (shader_type_is_transparent(shader->base.type))
 			{
 				rasterizer_model_transparent_geometry_submit(
 					shader,
 					0,
 					NULL,
-					triangle_buffer_index,
-					i,
+					dynamic_triangle_buffer_index,
+					triangle_count,
 					NULL,
-					vertex_buffer_index,
+					dynamic_vertex_buffer_index,
 					&centroid,
 					NULL);
 			}
@@ -896,161 +880,23 @@ void flag_render_proper(
 					shader,
 					0,
 					NULL,
-					triangle_buffer_index,
-					i,
+					dynamic_triangle_buffer_index,
+					triangle_count,
 					NULL,
-					vertex_buffer_index);
+					dynamic_vertex_buffer_index);
 			}
+
 			rasterizer_model_end();
 			rasterizer_models_end();
 			rasterizer_profile_enable(TRUE);
 		}
 	}
 
-	rasterizer_dynamic_triangles_delete(triangle_buffer_index);
-	rasterizer_dynamic_vertices_delete(vertex_buffer_index);
+	rasterizer_dynamic_triangles_delete(dynamic_triangle_buffer_index);
+	rasterizer_dynamic_vertices_delete(dynamic_vertex_buffer_index);
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
 
 	return;
 }
 
-void flag_tesselate_region(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag,
-	short x,
-	short y,
-	short size,
-	short tesselation)
-{
-	short i;
-	short j;
-
-	for (i = x; i < x + size; i++)
-	{
-		for (j = y; j < y + size; j++)
-		{
-			struct flag_cell_datum *cell;
-			short horizontal;
-			short vertical;
-
-			if (i < 0 || j < 0 ||
-				i >= definition->width - 1 ||
-				j >= definition->height - 1)
-			{
-				continue;
-			}
-
-			horizontal = (tesselation == _tesselate_top_right || tesselation == _tesselate_bottom_right) ?
-				i - x : size - i + x - 1;
-			vertical = (tesselation == _tesselate_top_right || tesselation == _tesselate_top_left) ?
-				j - y : size - j + y - 1;
-
-			cell = flag_datum_get_cell(flag, definition, i, j);
-			if (horizontal == vertical)
-				cell->tesselation = tesselation;
-			else
-				cell->tesselation = horizontal <= vertical ? _tesselate_none : _tesselate_both;
-		}
-	}
-
-	return;
-}
-
-void flag_set_attachment_shape(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag)
-{
-	short point_index;
-	short y = 0;
-
-	if (definition->attached_edge_shape == _attached_edge_shape_flat)
-		return;
-
-	for (point_index = 0;
-		point_index < definition->attachment_points.count;
-		point_index++)
-	{
-		struct flag_attachment_point *point;
-		short span;
-		short half_span;
-
-		if (y >= definition->height)
-			break;
-
-		point = TAG_BLOCK_GET_ELEMENT(
-			&definition->attachment_points,
-			point_index,
-			struct flag_attachment_point);
-		span = PIN(point->height_to_next_attachment, 0, definition->height - y) & ~1;
-		half_span = span >> 1;
-
-		flag_tesselate_region(
-			definition, flag, 0, y, half_span, _tesselate_top_right);
-		flag_tesselate_region(
-			definition, flag, 0, y + half_span, half_span, _tesselate_bottom_right);
-
-		y += span;
-	}
-
-	return;
-}
-
-void flag_set_trailing_shape(
-	struct flag_definition *definition,
-	struct flag_datum_prefix *flag)
-{
-	short trailing_edge_shape;
-	short split;
-	short x;
-
-	trailing_edge_shape = definition->trailing_edge_shape;
-	if (trailing_edge_shape == _trailing_edge_shape_flat)
-		return;
-
-	if (trailing_edge_shape == _trailing_edge_shape_trapezoid_short_top ||
-		trailing_edge_shape == _trailing_edge_shape_trapezoid_short_bottom)
-	{
-		split = definition->height - 1;
-	}
-	else
-	{
-		split = definition->height >> 1;
-	}
-
-	x = MAX(
-		0,
-		definition->width + definition->trailing_edge_offset - split - 1);
-
-	if (trailing_edge_shape == _trailing_edge_shape_trapezoid_short_top)
-	{
-		flag_tesselate_region(
-			definition, flag, x, 0, split, _tesselate_bottom_left);
-		return;
-	}
-
-	if (trailing_edge_shape == _trailing_edge_shape_trapezoid_short_bottom)
-	{
-		flag_tesselate_region(
-			definition, flag, x, 0, split, _tesselate_top_left);
-		return;
-	}
-
-	if (trailing_edge_shape == _trailing_edge_shape_concave_triangular)
-	{
-		flag_tesselate_region(
-			definition, flag, x, 0, split, _tesselate_top_left);
-		flag_tesselate_region(
-			definition, flag, x, split, split, _tesselate_bottom_left);
-		return;
-	}
-
-	if (trailing_edge_shape == _trailing_edge_shape_convex_triangular)
-	{
-		flag_tesselate_region(
-			definition, flag, x, 0, split, _tesselate_bottom_left);
-		flag_tesselate_region(
-			definition, flag, x, split, split, _tesselate_top_left);
-	}
-
-	return;
-}
+/* ---------- private code */

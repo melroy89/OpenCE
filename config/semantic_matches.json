@@ -10,16 +10,6 @@
     "reason": "The scoped Opus reconciliation proves all 784 padded/meaningful bytes, 78 ordered relocations and normalized SHA-256 903201d61d15f0c4dcad96fd81acb8049e8bfc201883061924dc95f3eaea8852 exact. Objdiff's 96.65072 percent is a compiler-local switch-label representation false negative. Source applies the debug policy in the public long input domain before narrowing once to the short cached mode, as January's entry dataflow corroborates; no declaration permutation or type/ABI change. Existing data and helper ownership remain separate from this function credit. See docs/object_matching_logs/rasterizer_xbox_obj_three_natural_opus_closures_20260906.md."
   },
   {
-    "unit": "source/ai/action_obey",
-    "function": "_action_obey_command_end",
-    "reason": "Independent frozen January/actual COFF comparison proves all 560 padded bytes, 24 ordered relocations and normalized SHA-256 f59f0185a672ce6409fe3d3c3a439e517483593f6ffc9bf5eff4b18dd4420a61 exact. Objdiff reports 85.26786 percent because compiler-local switch labels are represented differently. The ledger credits only the target's 549 meaningful bytes, with no byte/comparator exception. The genuine private body is retained through individual_end, not a fake external ABI. Fable's earlier case-order correction remains documented; this is independently authenticated reconstruction, not a claim of first-shot source. Whole-object math-owner and remaining-source boundaries are separate. See docs/object_matching_logs/action_obey_obj_partial_graph_reconciliation_20260905.md."
-  },
-  {
-    "unit": "source/ai/action_obey",
-    "function": "_action_obey_directmovement_update_facing",
-    "reason": "Independent frozen January/actual COFF comparison proves all 336 meaningful/padded bytes, 17 ordered relocations and normalized SHA-256 17b28fabb3ad4366074689d2f9be1364ccf07cdc0c7a185dbd4dff25b00e3f97 exact. Objdiff reports 96.77419 percent due to compiler-local switch labels. This is strict target-function credit only; no comparator weakening or surplus helper credit. Its real individual_update caller naturally preserves the target cross_product3d/negate_vector3d owners after removing their manual wrapper aliases. Five additional header math owners are explicitly audited and remain a whole-object link/admission boundary. See docs/object_matching_logs/action_obey_obj_partial_graph_reconciliation_20260905.md."
-  },
-  {
     "unit": "source/input/input_xbox",
     "function": "_input_key_is_down",
     "reason": "Independent root and reviewer COFF gates prove all 192 meaningful/padded bytes and 19 ordered relocations exact, normalized SHA-256 c1ab3b0043e411c7e6695fb129837501c3bca12a2477d9497b5123f3eaf17805. Objdiff reports 93.93939 percent because compiler-local switch labels are represented differently. A natural result variable and single terminal return satisfy the house rules without a bogus unreachable fallback and reproduce January; no target-byte exception or declaration-order tuning. See docs/object_matching_logs/input_xbox_obj_public_leaves_independent_review_20260904.md."
@@ -310,11 +300,6 @@
     "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
   },
   {
-    "unit": "source/ai/actor_type_infection",
-    "function": "_infection_decide_action",
-    "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
-  },
-  {
     "unit": "source/ai/actor_type_hunter",
     "function": "_hunter_decide_action",
     "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
@@ -350,21 +335,6 @@
     "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
   },
   {
-    "unit": "source/ai/action_guard",
-    "function": "_action_guard_speak_post_combat",
-    "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
-  },
-  {
-    "unit": "source/ai/action_guard",
-    "function": "_action_guard_setup_postcombat",
-    "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
-  },
-  {
-    "unit": "source/ai/action_guard",
-    "function": "_action_guard_control",
-    "reason": "hardened COFF comparison proves exact bytes and semantic relocations; objdiff reports a local-label/relocation encoding false negative"
-  },
-  {
     "unit": "source/bitmaps/libtiff/tif_fax3",
     "function": "_skiptoeol",
     "reason": "hardened COFF comparison proves exact bytes and internal jump-table relocations; objdiff reports a local-label ownership false negative"
@@ -378,36 +348,6 @@
     "unit": "source/objects/objects",
     "function": "_object_compute_node_matrices",
     "reason": "hardened COFF comparison proves all 6560 padded bytes and all 318 semantic relocations exact; objdiff reports a local-label encoding false negative"
-  },
-  {
-    "unit": "source/objects/objects",
-    "function": "$L11841",
-    "owner_function": "_attachments_new",
-    "reason": "the exact owning COMDAT and an internal relocation prove this differently named jump-table label is the same destination"
-  },
-  {
-    "unit": "source/objects/objects",
-    "function": "$L9776",
-    "owner_function": "_object_export_function_values",
-    "reason": "the exact owning COMDAT and an internal relocation prove this differently named jump-table label is the same destination"
-  },
-  {
-    "unit": "source/objects/objects",
-    "function": "$L9764",
-    "owner_function": "_object_export_function_values",
-    "reason": "the exact owning COMDAT and an internal relocation prove this differently named jump-table label is the same destination"
-  },
-  {
-    "unit": "source/objects/objects",
-    "function": "$L10620",
-    "owner_function": "_attachments_delete",
-    "reason": "the exact owning COMDAT and an internal relocation prove this differently named jump-table label is the same destination"
-  },
-  {
-    "unit": "source/memory/zlib/infblock",
-    "function": "$L2587",
-    "owner_function": "_inflate_blocks",
-    "reason": "the exact owning COMDAT and an internal relocation prove this differently numbered jump-table label is the same destination"
   },
   {
     "unit": "source/rasterizer/xbox/rasterizer_xbox_vertex_shaders_runtime",

@@ -10,106 +10,99 @@ header included in hcex build.
 
 /* ---------- headers */
 
-#include "game/game_engine.h"
-#include "game/players.h"
+#include "game_engine.h"
 
 /* ---------- constants */
 
+#define MINIMUM_NETWORK_GAME_PLAYER_COUNT 2 /* fake name */
+
+enum
+{
+	MAXIMUM_NETWORK_MACHINE_COUNT = 4,
+	NETWORK_GAME_MAXIMUM_PLAYER_COUNT = 16,
+	MAXIMUM_NETWORK_GAME_PLAYER_NAME_LENGTH = 12,
+	MAXIMUM_NETWORK_GAME_MACHINE_NAME_LENGTH = 32,
+	MAXIMUM_NETWORK_GAME_NAME_LENGTH = 16,
+	MAXIMUM_NETWORK_GAME_SERVER_PASSWORD_LENGTH = 8,
+	MAXIMUM_NETWORK_MAP_NAME_LENGTH = 128,
+	NETWORK_SERVER_PORT = 5150,
+	NETWORK_CLIENT_PORT = 5151,
+};
+
 /* ---------- macros */
+
+#define network_machine_is_valid(machine) ((machine) && (machine)->machine_index>=0 && (machine)->machine_index<MAXIMUM_NETWORK_MACHINE_COUNT)
 
 /* ---------- structures */
 
-struct network_game;
-struct network_machine;
-struct network_player;
+struct network_player
+{
+	wchar_t name[MAXIMUM_NETWORK_GAME_PLAYER_NAME_LENGTH];
+	short primary_color_index;
+	short icon_index;
+	char machine_index;
+	char controller_index;
+	char team_index;
+	char player_list_index;
+};
 
 struct network_machine
 {
-	wchar_t name[32];
+	wchar_t name[MAXIMUM_NETWORK_GAME_MACHINE_NAME_LENGTH];
 	char machine_index;
-	byte __padding41[3];
+	byte pad[3];
 };
 
-struct network_game_map
+struct network_map
 {
-	long version;
-	char name[0x80];
+	unsigned long version;
+	char name[MAXIMUM_NETWORK_MAP_NAME_LENGTH];
 };
 
-struct network_game_local_data
+struct network_game_data
 {
-	boolean game_objects_loaded;
-	byte __padding431[3];
-};
-
-struct network_game
-{
-	wchar_t name[16];
-	struct network_game_map map;
+	wchar_t name[MAXIMUM_NETWORK_GAME_NAME_LENGTH];
+	struct network_map map;
 	struct game_variant variant;
-	byte __padding10C;
-	char minimum_players;
+	char _unused_game_engine;
+	char minimum_players; /* fake name */
 	char maximum_players;
-	byte maximum_teams;
-	short difficulty;
+	char maximum_teams; /* fake name */
+	short difficulty_level;
 	short machine_count;
-	struct network_machine machines[4];
+	struct network_machine machines[MAXIMUM_NETWORK_MACHINE_COUNT];
 	short player_count;
-	struct network_player players[16];
-	short __unknown426;
-	unsigned long random_seed;
+	struct network_player players[NETWORK_GAME_MAXIMUM_PLAYER_COUNT];
+	word pad;
+	unsigned long network_game_random_seed;
 	long number_of_games_played;
-	struct network_game_local_data local_data;
+	struct
+	{
+		boolean game_objects_loaded;
+		byte pad[3];
+	} local_data;
 };
 
-/* ---------- prototypes/EXAMPLE.C */
+/* ---------- prototypes/NETWORK_GAME_MANAGER.C */
 
-void network_game_invalidate_player(
-	struct network_player *player);
-void network_game_end_and_load_ui(
-	struct network_game *game);
-void network_game_assign_players_to_team(
-	struct network_game *game,
-	char const *prefix);
-boolean network_player_is_valid(
-	struct network_player *player);
-boolean network_game_add_machine(
-	struct network_game *game,
-	struct network_machine *machine);
-boolean network_game_update_machine(
-	struct network_game *game,
-	struct network_machine *machine);
-void xbox_set_machine_name(
-	char const *machine_name);
-void network_game_generate_local_machine_name(
-	wchar_t *machine_name);
-boolean network_game_spawn_player(
-	struct network_player *player);
-boolean network_game_player_is_valid(
-	struct network_player *player,
-	struct network_game *game);
-void network_game_reset_for_next_round(
-	struct network_game *game,
-	boolean unload_game_objects);
-boolean network_game_add_player(
-	struct network_game *game,
-	struct network_player *player);
-void network_game_invalidate_machine(
-	struct network_game *game,
-	word machine_index);
-void network_game_invalidate(
-	struct network_game *game);
-boolean network_game_update_player(
-	struct network_game *game,
-	struct network_player *player);
-boolean network_game_remove_player(
-	struct network_game *game,
-	struct network_player *player);
-boolean network_game_remove_machine(
-	struct network_game *game,
-	struct network_machine *machine);
-boolean network_game_create_game_objects(
-	struct network_game *game);
+void network_game_invalidate(struct network_game_data *game);
+void network_game_invalidate_machine(struct network_game_data *game, word machine_index);
+void network_game_invalidate_player(struct network_player *player);
+boolean network_game_add_machine(struct network_game_data *game, struct network_machine *machine);
+boolean network_game_update_machine(struct network_game_data *game, struct network_machine *machine);
+boolean network_game_remove_machine(struct network_game_data *game, struct network_machine *machine);
+boolean network_game_add_player(struct network_game_data *game, struct network_player *player);
+boolean network_game_update_player(struct network_game_data *game, struct network_player *player);
+boolean network_game_remove_player(struct network_game_data *game, struct network_player *player);
+boolean network_game_create_game_objects(struct network_game_data *game);
+boolean network_game_spawn_player(struct network_player *player);
+void xbox_set_machine_name(char const *machine_name);
+void network_game_generate_local_machine_name(wchar_t *machine_name);
+void network_game_end_and_load_ui(struct network_game_data *game);
+void network_game_reset_for_next_round(struct network_game_data *game, boolean unload_game_objects);
+boolean network_game_player_is_valid(struct network_player *player, struct network_game_data *game);
+void network_game_assign_players_to_team(struct network_game_data *game);
+boolean network_player_is_valid(struct network_player *player);
 
 /* ---------- globals */
 

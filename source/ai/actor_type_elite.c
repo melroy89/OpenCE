@@ -1,23 +1,15 @@
 /*
 ACTOR_TYPE_ELITE.C
-
-symbols in this file:
-00026360 02b0:
-	_elite_decide_action (0000)
-002463B8 0006:
-	??_C@_05EHJKLNBO@elite?$AA@ (0000)
-002B6B24 0020:
-	_actor_type_elite (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-
-#include "actions.h"
-#include "actor_definitions.h"
 #include "actors.h"
+#include "ai_debug.h"
+#include "props.h"
 #include "actor_types.h"
+#include "units.h"
 
 /* ---------- constants */
 
@@ -27,21 +19,19 @@ symbols in this file:
 
 /* ---------- prototypes */
 
-void elite_decide_action(
-	long actor_index);
+void elite_decide_action(long actor_index);
 
 /* ---------- globals */
 
 struct actor_type_definition actor_type_elite =
 {
 	"elite",
-	4,
-	0,
-	1,
-	1,
-	1,
+	_race_covenant,
+	_actor_pursuit_always,
+	_actor_pursuit_not_when_group,
+	_actor_pursuit_not_when_group,
+	TRUE,
 	FALSE,
-	{ 0, 0 },
 	NULL,
 	elite_decide_action,
 	NULL,
@@ -50,30 +40,31 @@ struct actor_type_definition actor_type_elite =
 
 /* ---------- public code */
 
-/* ---------- private code */
-
 void elite_decide_action(
 	long actor_index)
 {
 	struct actor_datum *actor = actor_get(actor_index);
-	struct actor_definition *definition = actor_definition_get(actor->meta.definition_index);
+	struct actor_definition *actor_definition = actor_definition_get(actor->meta.definition_index);
 
 	actor_action_handle_initial_action(actor_index);
 	actor_action_handle_pending_command_list(actor_index);
-	actor_action_handle_surprise(actor_index, 4);
+	actor_action_handle_surprise(actor_index, _actor_surprise_unprepared_grenade);
+
 	if (!actor_action_deny_transition(actor_index))
 	{
 		actor_action_handle_berserking_from_attacking_mode(actor_index);
 		actor_action_handle_berserking_from_damage(actor_index);
 		actor_action_handle_berserking_from_proximity(actor_index);
 		actor_action_handle_berserking_from_attached_projectiles(actor_index);
-		actor_action_handle_berserk_transition(actor_index, TRUE);
+		actor_action_handle_berserk_transition(actor_index, _actor_berserk_attacking);
+
 		if (!actor->emotions.berserk)
 		{
 			actor_action_handle_panic_from_attached_projectiles(actor_index);
 			actor_action_handle_panic_from_attached_melee_attackers(actor_index);
-			actor_action_handle_panic_transition(actor_index, 9, FALSE, 11);
+			actor_action_handle_panic_transition(actor_index, _actor_panic_grenade_attached_to_us, FALSE, _actor_panic_melee_attached_to_us);
 		}
+
 		actor_action_handle_combat_transition(actor_index);
 		actor_action_handle_active_cover_seeking(actor_index, FALSE, FALSE);
 		actor_action_handle_vehicle_entry(actor_index);
@@ -89,25 +80,22 @@ void elite_decide_action(
 		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
 		{
 			if (!actor_action_handle_combat_failure(actor_index))
+			{
 				actor_action_handle_evasion(actor_index);
-
-			return;
+			}
 		}
 		break;
-
 	case _actor_action_guard:
-		if (actor->state.action_data.guard.cower &&
-			!actor->state.action_data.guard.cower_panicked &&
-			!actor->state.action_data.guard.cower_from_retreat)
+		if (actor->state.action_data.guard.cower && !actor->state.action_data.guard.cower_panicked && !actor->state.action_data.guard.cower_from_retreat)
 		{
-			real shield_fraction = actor->state.combat_status >= 4
-				? definition->defensive.shield_fraction_emerge_attack
-				: definition->defensive.shield_fraction_emerge_pursue;
+			real shield_fraction = actor->state.combat_status >= _actor_combat_status_certain ?
+				actor_definition->defensive.shield_fraction_emerge_attack :
+				actor_definition->defensive.shield_fraction_emerge_pursue;
 
-			if (actor->input.shield_vitality < shield_fraction)
+			if (shield_fraction > actor->input.shield_vitality)
 			{
 				actor->state.action_data.guard.cower = TRUE;
-				actor->state.action_data.guard.cower_ticks = 30;
+				actor->state.action_data.guard.cower_ticks = 1 * TICKS_PER_SECOND;
 			}
 			else
 			{
@@ -115,52 +103,49 @@ void elite_decide_action(
 				actor->state.action_data.guard.cower_ticks = 0;
 			}
 		}
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_guarding(actor_index, _actor_action_fight, _actor_action_guard),
-			FALSE);
-		return;
 
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_guarding(actor_index, _actor_combat_status_definite, _actor_combat_status_dangerous), FALSE);
+		break;
 	case _actor_action_flee:
 		if (actor->state.action_data.flee.unable_to_flee)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
+		}
 		else
+		{
 			actor_action_handle_done_fleeing(actor_index);
-		return;
-
+		}
+		break;
 	case _actor_action_uncover:
 	case _actor_action_search:
 	case _actor_action_wait:
 		if (!actor_action_handle_combat_status(actor_index, TRUE, FALSE))
+		{
 			actor_action_handle_exit_pursuit(actor_index);
-		return;
-
+		}
+		break;
 	case _actor_action_vehicle:
-		if (actor->state.action_data.vehicle.vehicle_entry_done)
+		if (actor->state.action_data.vehicle.vehicle_entry_done || actor->state.action_data.vehicle.vehicle_entry_failed)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
-		else if (actor->state.action_data.vehicle.vehicle_entry_failed)
-			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
-		return;
-
+		}
+		break;
 	case _actor_action_obey:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor->state.action_data.obey.initiative,
-			actor->state.action_data.obey.finished);
-		return;
-
+		actor_action_handle_combat_status(actor_index, actor->state.action_data.obey.initiative, actor->state.action_data.obey.finished);
+		break;
 	case _actor_action_converse:
-		actor_action_handle_combat_status(
-			actor_index,
-			actor_action_can_stop_conversing(actor_index),
+		actor_action_handle_combat_status(actor_index, actor_action_can_stop_conversing(actor_index),
 			actor->state.action_data.converse.failed || actor->external_orders.conversation_index == NONE);
-		return;
-
+		break;
 	case _actor_action_avoid:
-		if (actor->danger_zone.danger_type == 0)
+		if (actor->danger_zone.danger_type == _actor_danger_zone_none)
+		{
 			actor_action_handle_combat_status(actor_index, TRUE, TRUE);
+		}
 		break;
 	}
 
 	return;
 }
+
+/* ---------- private code */

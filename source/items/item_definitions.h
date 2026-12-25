@@ -10,7 +10,7 @@ header included in hcex build.
 
 /* ---------- headers */
 
-#include "objects/object_definitions.h"
+#include "object_definitions.h"
 
 /* ---------- constants */
 
@@ -22,9 +22,18 @@ enum
 	ITEM_COLLECTION_DEFINITION_VERSION = 0,
 };
 
+enum
+{
+	_item_always_maintains_z_up_bit = 0,
+	_item_destroyed_by_explosions_bit,
+	_item_antigravity_bit,
+	NUMBER_OF_ITEM_DEFINITION_FLAGS,
+};
+
 /* ---------- macros */
 
 #define item_definition_get(index) ((struct item_definition *)tag_get(ITEM_DEFINITION_TAG, index))
+#define item_collection_definition_get(index) ((struct item_collection_definition *)tag_get(ITEM_COLLECTION_DEFINITION_TAG, index)) /* fake name */
 
 /* ---------- structures */
 

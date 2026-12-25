@@ -7,24 +7,25 @@ BREAKABLE_SURFACES.C
 
 #include "cseries.h"
 #include "breakable_surfaces.h"
+#include "collision_bsp.h"
+#include "objects.h"
+#include "render.h"
+#include "unit_definitions.h"
+#include "network_game_globals.h"
+#include "game_state.h"
+#include "sound_manager.h"
+#include "item_definitions.h"
+#include "game_sound.h"
+#include "damage_effect_definitions.h"
+#include "projectile_definitions.h"
+#include "particles.h"
 
-#include "collision_bsp_definitions.h"
+/* ---------- constants */
 
-#include "bitmaps/bitmaps.h"
-#include "cseries/errors.h"
-#include "effects/material_effect_definitions.h"
-#include "effects/particles.h"
-#include "game/game_globals.h"
-#include "math/geometry.h"
-#include "math/real_math.h"
-#include "objects/damage.h"
-#include "objects/damage_effect_definitions.h"
-#include "objects/objects.h"
-#include "saved games/game_state.h"
-#include "scenario/scenario.h"
-#include "sound/game_sound.h"
-#include "structures/structure_bsp_definitions.h"
-#include "tag_files/tag_groups.h"
+enum
+{
+	MAXIMUM_BREAKABLE_SURFACE_QUEUE_SIZE = 1024,
+};
 
 /* ---------- structures */
 
@@ -207,7 +208,7 @@ void breakable_surface_damage_area_of_effect(
 	struct damage_effect_definition *damage_effect_definition = damage_effect_definition_get(damage_data->definition_index);
 
 	if (globals->enabled &&
-		(damage_effect_definition->damage.damage_lower_bound != 0.0f || damage_effect_definition->damage.damage_upper_bound != 0.0f))
+		(damage_effect_definition->damage.damage_lower_bound!= 0.0f || damage_effect_definition->damage.damage_upper_bound!=0.0f))
 	{
 		short breakable_surface_index;
 
@@ -275,13 +276,11 @@ static void breakable_surface_effect(
 
 	if (breakable_surface_effect_enabled)
 	{
-		long material_type;
-		struct material_definition *material_def;
+		struct structure_collision_material *collision_material;
 
 		collision_surface = TAG_BLOCK_GET_ELEMENT(&collision_bsp->surfaces, seed_surface_index, struct collision_surface);
-		material_type = TAG_BLOCK_GET_ELEMENT(&structure_bsp->collision_materials, collision_surface->material_index, struct structure_collision_material)->runtime_physics_material_type;
-		material_def = TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->materials, material_type, struct material_definition);
-		breakable_surface = &material_def->breakable_surface;
+		collision_material = TAG_BLOCK_GET_ELEMENT(&structure_bsp->collision_materials, collision_surface->material_index, struct structure_collision_material);
+		breakable_surface = &TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->materials, collision_material->runtime_physics_material_type, struct material_definition)->breakable_surface;
 
 		total_bounds_valid = FALSE;
 		surface_queue_read_index = 0;
@@ -344,15 +343,15 @@ static void breakable_surface_effect(
 					plane3d_from_point_and_normal(&s_plane, &origin, &s_normal);
 					plane3d_from_point_and_normal(&t_plane, &origin, &t_normal);
 
-					surface_bounds.x1 = breakable_surface_plane_distance(&s_plane, vertex_point);
+					surface_bounds.x1 = plane3d_distance_to_point(&s_plane, vertex_point);
 					surface_bounds.x0 = surface_bounds.x1;
-					surface_bounds.y1 = breakable_surface_plane_distance(&t_plane, vertex_point);
+					surface_bounds.y1 = plane3d_distance_to_point(&t_plane, vertex_point);
 					surface_bounds.y0 = surface_bounds.y1;
 				}
 				else
 				{
-					real s = breakable_surface_plane_distance(&s_plane, vertex_point);
-					real t = breakable_surface_plane_distance(&t_plane, vertex_point);
+					real s = plane3d_distance_to_point(&s_plane, vertex_point);
+					real t = plane3d_distance_to_point(&t_plane, vertex_point);
 
 					surface_bounds.x0 = MIN(s, surface_bounds.x0);
 					surface_bounds.y0 = MIN(t, surface_bounds.y0);
@@ -421,10 +420,10 @@ static void breakable_surface_effect(
 
 					if (particle_effect->density!=0.0f)
 					{
-						bounds.x0 = (short)fast_ftol(ceil(PIN(surface_bounds.x0 / particle_effect->density, -1000.f, 1000.f)));
-						bounds.y0 = (short)fast_ftol(ceil(PIN(surface_bounds.y0 / particle_effect->density, -1000.f, 1000.f)));
-						bounds.x1 = (short)fast_ftol(floor(PIN(surface_bounds.x1 / particle_effect->density, -1000.f, 1000.f)));
-						bounds.y1 = (short)fast_ftol(floor(PIN(surface_bounds.y1 / particle_effect->density, -1000.f, 1000.f)));
+						bounds.x0 = fast_ftol(ceil(PIN(surface_bounds.x0 / particle_effect->density, -1000.f, 1000.f)));
+						bounds.y0 = fast_ftol(ceil(PIN(surface_bounds.y0 / particle_effect->density, -1000.f, 1000.f)));
+						bounds.x1 = fast_ftol(floor(PIN(surface_bounds.x1 / particle_effect->density, -1000.f, 1000.f)));
+						bounds.y1 = fast_ftol(floor(PIN(surface_bounds.y1 / particle_effect->density, -1000.f, 1000.f)));
 					}
 					else
 					{

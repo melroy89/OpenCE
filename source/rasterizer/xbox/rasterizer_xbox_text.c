@@ -1,482 +1,180 @@
 /*
 RASTERIZER_XBOX_TEXT.C
-
-symbols in this file:
-00162EA0 01b0:
-	_code_00162ea0 (0000)
-00163050 0050:
-	_code_00163050 (0000)
-001630A0 0220:
-	_code_001630a0 (0000)
-001632C0 0060:
-	_code_001632c0 (0000)
-00163320 0010:
-	_code_00163320 (0000)
-00163330 0010:
-	_rasterizer_text_end (0000)
-00163340 0020:
-	_code_00163340 (0000)
-00163360 0010:
-	_code_00163360 (0000)
-00163370 0010:
-	_code_00163370 (0000)
-00163380 0010:
-	_code_00163380 (0000)
-00163390 0690:
-	_rasterizer_text_begin (0000)
-00163A20 0120:
-	_rasterizer_text_draw_character (0000)
-00292B28 0036:
-	??_C@_0DG@NLGEIAMP@c?3?2halo?2SOURCE?2rasterizer?2xbox?2r@ (0000)
-00292B60 0030:
-	??_C@_0DA@FEBHLDDN@?$CD?$CD?$CD?5ERROR?5rasterizer_text_draw_c@ (0000)
-00292B90 0087:
-	??_C@_0IH@NAGGOICD@IDirect3DDevice8_SetVertexData2f@ (0000)
-00292C18 007d:
-	??_C@_0HN@NMADEKEL@IDirect3DDevice8_SetVertexData2f@ (0000)
-00292C98 0058:
-	??_C@_0FI@KKLBHBJN@IDirect3DDevice8_SetVertexDataCo@ (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-#include "bitmaps/bitmap_color_conversion.h"
-#include "cseries/errors.h"
-#include "real_math.h"
-/* The January object retains out-of-line copies of the D3D inline wrappers.
- * The stock XDK definition of D3DINLINE (static __forceinline) reproduces all
- * nine wrappers, including IDirect3DDevice8_SetRenderState's 0x220-byte body.
- * Do not replace them with handwritten Microsoft dispatchers or override the
- * XDK's inline policy: taking an address or weakening __forceinline changes
- * their emitted ABI and code shape.
- * Keep this note's line count stable: debug records encode the source lines
- * of these functions and are part of the whole-object regression evidence.
- *
- * code_00162ea0 = D3DDevice_SetRenderState
- * code_00163050 = D3DDevice_SetTextureStageState
- * code_001630a0 = IDirect3DDevice8_SetRenderState
- * code_001632c0 = IDirect3DDevice8_SetTextureStageState
- * code_00163320 = IDirect3DDevice8_SetVertexShaderConstant
- * code_00163340 = IDirect3DDevice8_SetVertexData2f
- * code_00163360 = IDirect3DDevice8_SetVertexDataColor
- * code_00163370 = IDirect3DDevice8_Begin
- * code_00163380 = IDirect3DDevice8_End
- */
-#include "rasterizer/rasterizer.h"
-#include "rasterizer/rasterizer_console_vars.h"
-#include <xtl.h>
-#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
-
-/* ---------- constants */
-
-/* ---------- macros */
-
-/* ---------- structures */
-
-struct rasterizer_text_vertex
-{
-	real x;
-	real y;
-	real u;
-	real v;
-	unsigned long color;
-};
-
-struct bitmap_data;
-
-struct rasterizer_text_begin_parameters
-{
-	void *meter_parameters;
-	real_vector2d const *scale;
-	boolean map_enabled[3];
-	byte pad0B;
-	struct bitmap_data const *map[3];
-	boolean clamp[3];
-	byte pad1B;
-	real_vector2d const *texture_offset[3];
-	real first_constants[6];
-	real second_constants[6];
-	real_rgb_color const *constant_color[3];
-	real_argb_color color;
-	unsigned long reserved74;
-	real const *constant_alpha[3];
-	unsigned long reserved84;
-	short framebuffer_blend_function;
-	boolean point_filtering;
-	byte pad8B;
-};
-
-/* ---------- prototypes */
-
-void rasterizer_error(
-	long error_result,
-	char const *format,
-	...);
-
-void rasterizer_set_framebuffer_blend_function(
-	short function);
-
-void rasterizer_set_texture_bitmap_data(
-	short stage,
-	struct bitmap_data const *bitmap);
-
-void rasterizer_set_vertex_shader_permutation(
-	short vertex_type,
-	short permutation,
-	boolean one_node);
-
-void rasterizer_set_pixel_shader(
-	struct pixel_shader_definition const *pixel_shader_definition);
-
-
-/* ---------- globals */
-
-extern void *global_d3d_device;
-extern struct pixel_shader_definition pixel_shader;
+#include "rasterizer_xbox.h"
+#include "objects.h"
+#include "collision_bsp.h"
+#include "render.h"
+#include "rasterizer.h"
+#include "bitmaps_inlines.h"
+#include "rasterizer_console_vars.h"
+#include "light_definitions.h"
+#include "shaders.h"
+#include "rasterizer/common/rasterizer_common.h"
 
 /* ---------- public code */
 
-void rasterizer_text_end(
-	void)
-{
-	return;
-}
-
 void rasterizer_text_begin(
-	struct rasterizer_text_begin_parameters const *parameters)
+	struct rasterizer_dynamic_screen_geometry_parameters const *parameters)
 {
-	real vertex_constants[5][4];
-	real texture_constants[6][4];
-	short window_height;
-	short window_width;
-	real_vector2d scale;
-	short map_index;
+	match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 13, global_d3d_device);
 
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-		13,
-		global_d3d_device);
-	if (rasterizer_debug_options.draw_dynamic_screen_geometry &&
-		global_window_parameters.rasterizer_target == 0)
+	if (rasterizer_debug_options.draw_dynamic_screen_geometry && global_window_parameters.rasterizer_target==_rasterizer_target_render_primary)
 	{
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-			18,
-			parameters);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-			20,
-			parameters->map[0]);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-			22,
-			!parameters->map[2] || parameters->map[1]);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-			24,
-			!parameters->map[1] || !parameters->meter_parameters);
+		short map_index;
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_NONE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
-		rasterizer_set_framebuffer_blend_function(
-			parameters->framebuffer_blend_function);
+		match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 18, parameters);
 
-		window_width = global_window_parameters.camera.viewport_bounds.x1 -
-			global_window_parameters.camera.viewport_bounds.x0;
-		window_height = global_window_parameters.camera.viewport_bounds.y1 -
-			global_window_parameters.camera.viewport_bounds.y0;
-		if (parameters->scale)
-			scale.i = 2.0f * parameters->scale->i / window_width;
-		else
-			scale.i = 0.0f;
-		if (parameters->scale)
-			scale.j = -2.0f * parameters->scale->j / window_height;
-		else
-			scale.j = 0.0f;
+		match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 20, parameters->map[0]);
 
-		vertex_constants[0][0] = 2.0f / window_width;
-		vertex_constants[0][1] = 0.0f;
-		vertex_constants[0][2] = 0.0f;
-		vertex_constants[0][3] = scale.i - (1.0f + 1.0f / window_width);
-		vertex_constants[1][0] = 0.0f;
-		vertex_constants[1][1] = -2.0f / window_height;
-		vertex_constants[1][2] = 0.0f;
-		vertex_constants[1][3] = scale.j + 1.0f / window_height + 1.0f;
-		vertex_constants[2][0] = 0.0f;
-		vertex_constants[2][1] = 0.0f;
-		vertex_constants[2][2] = 0.0f;
-		vertex_constants[2][3] = 0.5f;
-		vertex_constants[3][0] = 0.0f;
-		vertex_constants[3][1] = 0.0f;
-		vertex_constants[3][2] = 0.0f;
-		vertex_constants[3][3] = 1.0f;
-		vertex_constants[4][0] = parameters->second_constants[0];
-		vertex_constants[4][1] = parameters->second_constants[1];
-		vertex_constants[4][2] = 0.0f;
-		vertex_constants[4][3] = 1.0f;
+		match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 22, !parameters->map[2] || parameters->map[1]);
 
-		texture_constants[0][0] = parameters->second_constants[2];
-		texture_constants[0][1] = parameters->second_constants[3];
-		texture_constants[0][2] = parameters->second_constants[4];
-		texture_constants[0][3] = parameters->second_constants[5];
-		texture_constants[1][0] = parameters->map_enabled[0] ? 1.0f : 0.0f;
-		texture_constants[1][1] = parameters->map_enabled[0] ? 0.0f : 1.0f;
-		texture_constants[1][2] = parameters->map_enabled[1] ? 1.0f : 0.0f;
-		texture_constants[1][3] = parameters->map_enabled[1] ? 0.0f : 1.0f;
-		texture_constants[2][0] = parameters->map_enabled[2] ? 1.0f : 0.0f;
-		texture_constants[2][1] = parameters->map_enabled[2] ? 0.0f : 1.0f;
-		texture_constants[2][2] = parameters->texture_offset[0] ? parameters->texture_offset[0]->i : 0.0f;
-		texture_constants[2][3] = parameters->texture_offset[0] ? parameters->texture_offset[0]->j : 0.0f;
-		texture_constants[3][0] = parameters->texture_offset[1] ? parameters->texture_offset[1]->i : 0.0f;
-		texture_constants[3][1] = parameters->texture_offset[1] ? parameters->texture_offset[1]->j : 0.0f;
-		texture_constants[3][2] = parameters->texture_offset[2] ? parameters->texture_offset[2]->i : 0.0f;
-		texture_constants[3][3] = parameters->texture_offset[2] ? parameters->texture_offset[2]->j : 0.0f;
-		texture_constants[4][0] = parameters->first_constants[0];
-		texture_constants[4][1] = parameters->first_constants[1];
-		texture_constants[4][2] = parameters->first_constants[2];
-		texture_constants[4][3] = parameters->first_constants[3];
-		texture_constants[5][0] = parameters->first_constants[4];
-		texture_constants[5][1] = parameters->first_constants[5];
-		texture_constants[5][2] = 0.0f;
-		texture_constants[5][3] = 0.0f;
+		match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 24, !parameters->map[1] || !parameters->meter_parameters);
 
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-68,
-			vertex_constants,
-			5);
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-63,
-			texture_constants,
-			6);
+		SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_NONE);
+		SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+		SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, TRUE);
+		SetRenderStateSmart(D3DRS_ZENABLE, FALSE);
+		SetRenderStateSmart(D3DRS_ZBIAS, 0);
 
-		map_index = 0;
-map_loop:
+		rasterizer_set_framebuffer_blend_function(parameters->framebuffer_blend_function);
+
 		{
-			long map_array_index;
-			short map_stage;
-			struct bitmap_data const *bitmap;
+			short viewport_width = global_window_parameters.camera.viewport_bounds.x1 - global_window_parameters.camera.viewport_bounds.x0;
+			short viewport_height = global_window_parameters.camera.viewport_bounds.y1 - global_window_parameters.camera.viewport_bounds.y0;
+			real_vector2d geometry_offset =
+			{
+				parameters->offset ? parameters->offset->i*2.f/viewport_width : 0.f,
+				parameters->offset ? parameters->offset->j*-2.f/viewport_height : 0.f
+			};
+			real vsh_constants__screenproj[VSH_CONSTANTS__SCREENPROJ_COUNT][4] =
+			{
+				{2.f/viewport_width, 0.f, 0.f, geometry_offset.i - (1.f/viewport_width + 1.f)},
+				{0.f, -2.f/viewport_height, 0.f, 1.f/viewport_height + geometry_offset.j + 1.f},
+				{0.f, 0.f, 0.f, 0.5f},
+				{0.f, 0.f, 0.f, 1.f},
+				{parameters->map_texture_scale[0].i, parameters->map_texture_scale[0].j, 0.f, 1.f}
+			};
+			real vsh_constants__screenproj2[VSH_CONSTANTS__SCREENPROJ2_COUNT][4] =
+			{
+				{parameters->map_texture_scale[1].i, parameters->map_texture_scale[1].j, parameters->map_texture_scale[2].i, parameters->map_texture_scale[2].j},
+				{parameters->map_anchor_screen[0] ? 1.f : 0.f, parameters->map_anchor_screen[0] ? 0.f : 1.f, parameters->map_anchor_screen[1] ? 1.f : 0.f, parameters->map_anchor_screen[1] ? 0.f : 1.f},
+				{parameters->map_anchor_screen[2] ? 1.f : 0.f, parameters->map_anchor_screen[2] ? 0.f : 1.f, parameters->map_offset[0] ? parameters->map_offset[0]->x : 0.f, parameters->map_offset[0] ? parameters->map_offset[0]->y : 0.f},
+				{parameters->map_offset[1] ? parameters->map_offset[1]->x : 0.f, parameters->map_offset[1] ? parameters->map_offset[1]->y : 0.f, parameters->map_offset[2] ? parameters->map_offset[2]->x : 0.f, parameters->map_offset[2] ? parameters->map_offset[2]->y : 0.f},
+				{parameters->map_scale[0].i, parameters->map_scale[0].j, parameters->map_scale[1].i, parameters->map_scale[1].j},
+				{parameters->map_scale[2].i, parameters->map_scale[2].j, 0.f, 0.f}
+			};
 
-			map_stage = map_index;
-			map_array_index = map_stage;
-			bitmap = parameters->map[map_array_index];
-			/* Texture maps are contiguous; the original exits at the first gap.
-			 * Keep the increment on the populated path to preserve that control
-			 * flow and VC7's direct signed-index loop shape. */
-			if (bitmap)
-			{
-				rasterizer_set_texture_bitmap_data(map_index, bitmap);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_ADDRESSU,
-					parameters->clamp[map_array_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_ADDRESSV,
-					parameters->clamp[map_array_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MAGFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MINFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MIPFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-				map_index++;
-			}
-			else
-			{
-				goto maps_done;
-			}
-			if (map_index < 3)
-				goto map_loop;
+			IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device,
+				VSH_CONSTANTS__SCREENPROJ_OFFSET,
+				vsh_constants__screenproj,
+				VSH_CONSTANTS__SCREENPROJ_COUNT);
+			IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device,
+				VSH_CONSTANTS__SCREENPROJ2_OFFSET,
+				vsh_constants__screenproj2,
+				VSH_CONSTANTS__SCREENPROJ2_COUNT);
 		}
 
-maps_done:
-		rasterizer_set_vertex_shader_permutation(4, 8, TRUE);
+		for (map_index = 0; map_index<NUMBER_OF_DYNAMIC_SCREEN_GEOMETRY_MAPS; map_index++)
+		{
+			if (!parameters->map[map_index])
+			{
+				break;
+			}
+
+			rasterizer_set_texture_bitmap_data(map_index, parameters->map[map_index]);
+			SetTextureStageStateSmart(map_index, D3DTSS_ADDRESSU, parameters->map_wrapped[map_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+			SetTextureStageStateSmart(map_index, D3DTSS_ADDRESSV, parameters->map_wrapped[map_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+			SetTextureStageStateSmart(map_index, D3DTSS_MAGFILTER, parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+			SetTextureStageStateSmart(map_index, D3DTSS_MINFILTER, parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+			SetTextureStageStateSmart(map_index, D3DTSS_MIPFILTER, parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+		}
+
+		rasterizer_set_vertex_shader_permutation(_vertex_shader_screen, _rasterizer_vertex_type_dynamic_screen, _screen_vertex_shader_permutation_screen2);
+
 		if (parameters->map[0])
 		{
-			real_argb_color *constant_colors;
-			real_rgb_color const *constant_color;
+			real_argb_color tint_colors[NUMBER_OF_DYNAMIC_SCREEN_GEOMETRY_MAPS];
 
-			constant_colors = (real_argb_color *)&vertex_constants[2];
-			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
-			pixel_shader.texture_modes =
-				((((parameters->map[2] != NULL) << 5) |
-				(parameters->map[1] != NULL)) << 5) |
-				(parameters->map[0] != NULL);
-			constant_color = parameters->constant_color[0] ?
-				parameters->constant_color[0] : global_real_rgb_white;
-			constant_colors[0].rgb = *constant_color;
-			constant_color = parameters->constant_color[1] ?
-				parameters->constant_color[1] : global_real_rgb_white;
-			constant_colors[1].rgb = *constant_color;
-			constant_color = parameters->constant_color[2] ?
-				parameters->constant_color[2] : global_real_rgb_white;
-			constant_colors[2].rgb = *constant_color;
-			if (parameters->constant_alpha[0])
-				constant_colors[0].alpha = *parameters->constant_alpha[0];
-			else
-				constant_colors[0].alpha = 1.0f;
-			if (parameters->constant_alpha[1])
-				constant_colors[1].alpha = *parameters->constant_alpha[1];
-			else
-				constant_colors[1].alpha = 1.0f;
-			if (parameters->constant_alpha[2])
-				constant_colors[2].alpha = *parameters->constant_alpha[2];
-			else
-				constant_colors[2].alpha = 1.0f;
-			pixel_shader.constant_0[0] = real_argb_color_to_pixel32(&constant_colors[0]);
-			pixel_shader.constant_1[0] = real_argb_color_to_pixel32(&constant_colors[1]);
-			pixel_shader.constant_0[1] = real_argb_color_to_pixel32(&constant_colors[2]);
-			pixel_shader.constant_0[4] = real_argb_color_to_pixel32(&parameters->color);
-			pixel_shader.constant_0[5] = real_argb_color_to_pixel32(&parameters->color);
-			pixel_shader.constant_0[6] = real_argb_color_to_pixel32(&parameters->color);
-			pixel_shader.constant_0[7] = real_argb_color_to_pixel32(&parameters->color);
-			pixel_shader.rgb_outputs[0] = 0x89;
-			pixel_shader.alpha_outputs[0] = 0x89;
-			pixel_shader.rgb_inputs[0] = 0x08010902;
-			pixel_shader.alpha_inputs[0] = 0x18111912;
-			pixel_shader.rgb_inputs[1] = 0x0A010804;
-			pixel_shader.rgb_outputs[1] = 0xAC;
-			pixel_shader.alpha_inputs[1] = 0x1A111814;
-			pixel_shader.alpha_outputs[1] = 0xAC;
-			pixel_shader.combiner_count = 0x11102;
-			pixel_shader.final_combiner_inputs_abcd = 12;
-			pixel_shader.final_combiner_inputs_efg = 0x1C00;
+			memset(&pixel_shader, 0, sizeof(pixel_shader));
+			pixel_shader.PSTextureModes = PS_TEXTUREMODES(parameters->map[0] ? PS_TEXTUREMODES_PROJECT2D : PS_TEXTUREMODES_NONE, parameters->map[1] ? PS_TEXTUREMODES_PROJECT2D : PS_TEXTUREMODES_NONE, parameters->map[2] ? PS_TEXTUREMODES_PROJECT2D : PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+
+			tint_colors[0].rgb = *(parameters->map_tint[0] ? parameters->map_tint[0] : global_real_rgb_white);
+			tint_colors[1].rgb = *(parameters->map_tint[1] ? parameters->map_tint[1] : global_real_rgb_white);
+			tint_colors[2].rgb = *(parameters->map_tint[2] ? parameters->map_tint[2] : global_real_rgb_white);
+			tint_colors[0].alpha = parameters->map_fade[0] ? *parameters->map_fade[0] : 1.f;
+			tint_colors[1].alpha = parameters->map_fade[1] ? *parameters->map_fade[1] : 1.f;
+			tint_colors[2].alpha = parameters->map_fade[2] ? *parameters->map_fade[2] : 1.f;
+			pixel_shader.PSConstant0[0] = real_argb_color_to_pixel32(&tint_colors[0]);
+			pixel_shader.PSConstant1[0] = real_argb_color_to_pixel32(&tint_colors[1]);
+			pixel_shader.PSConstant0[1] = real_argb_color_to_pixel32(&tint_colors[2]);
+			pixel_shader.PSConstant0[4] = real_argb_color_to_pixel32(&parameters->plasma_fade);
+			pixel_shader.PSConstant0[5] = real_argb_color_to_pixel32(&parameters->plasma_fade);
+			pixel_shader.PSConstant0[6] = real_argb_color_to_pixel32(&parameters->plasma_fade);
+			pixel_shader.PSConstant0[7] = real_argb_color_to_pixel32(&parameters->plasma_fade);
+
+			pixel_shader.PSRGBInputs[0] = PS_COMBINERINPUTS(PS_REGISTER_T0, PS_REGISTER_C0, PS_REGISTER_T1, PS_REGISTER_C1);
+			pixel_shader.PSRGBOutputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_T0, PS_REGISTER_T1, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+			pixel_shader.PSAlphaInputs[0] = PS_COMBINERINPUTS(PS_REGISTER_T0 | PS_CHANNEL_ALPHA, PS_REGISTER_C0 | PS_CHANNEL_ALPHA, PS_REGISTER_T1 | PS_CHANNEL_ALPHA, PS_REGISTER_C1 | PS_CHANNEL_ALPHA);
+			pixel_shader.PSAlphaOutputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_T0, PS_REGISTER_T1, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+			pixel_shader.PSRGBInputs[1] = PS_COMBINERINPUTS(PS_REGISTER_T2, PS_REGISTER_C0, PS_REGISTER_T0, PS_REGISTER_V0);
+			pixel_shader.PSRGBOutputs[1] = PS_COMBINEROUTPUTS(PS_REGISTER_T2, PS_REGISTER_R0, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+			pixel_shader.PSAlphaInputs[1] = PS_COMBINERINPUTS(PS_REGISTER_T2 | PS_CHANNEL_ALPHA, PS_REGISTER_C0 | PS_CHANNEL_ALPHA, PS_REGISTER_T0 | PS_CHANNEL_ALPHA, PS_REGISTER_V0 | PS_CHANNEL_ALPHA);
+			pixel_shader.PSAlphaOutputs[1] = PS_COMBINEROUTPUTS(PS_REGISTER_T2, PS_REGISTER_R0, PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY | PS_COMBINEROUTPUT_AB_MULTIPLY | PS_COMBINEROUTPUT_AB_CD_SUM);
+			pixel_shader.PSCombinerCount = PS_COMBINERCOUNT(2, PS_COMBINERCOUNT_MUX_MSB | PS_COMBINERCOUNT_UNIQUE_C0 | PS_COMBINERCOUNT_UNIQUE_C1);
+			pixel_shader.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_R0);
+			pixel_shader.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_R0 | PS_CHANNEL_ALPHA, PS_REGISTER_ZERO);
 		}
 
 		rasterizer_set_pixel_shader(&pixel_shader);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			0x901);
-		rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ALPHAKILL,
-			0);
+
+		SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CCW);
+
+		rasterizer_set_vertex_shader_permutation(_vertex_shader_screen, _rasterizer_vertex_type_dynamic_screen, _screen_vertex_shader_permutation_screen);
+		SetTextureStageStateSmart(0, D3DTSS_ALPHAKILL, D3DTALPHAKILL_DISABLE);
 	}
 
 	return;
 }
 
 void rasterizer_text_draw_character(
-	struct rasterizer_text_vertex const *vertices)
+	struct dynamic_screen_vertex const *vertices)
 {
 	boolean success;
-	short vertex_index;
 
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
-		216,
-		global_d3d_device);
+	match_assert("c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c", 216, global_d3d_device);
 
-	if (rasterizer_debug_options.draw_dynamic_screen_geometry &&
-		global_window_parameters.rasterizer_target == 0)
+	if (rasterizer_debug_options.draw_dynamic_screen_geometry && global_window_parameters.rasterizer_target==_rasterizer_target_render_primary)
 	{
-		success = IDirect3DDevice8_Begin(
-			global_d3d_device,
-			D3DPT_TRIANGLEFAN) >= 0;
-		for (vertex_index = 0; vertex_index < 4; vertex_index++)
+		short vertex_index;
+
+		success = TRUE;
+		D3DCALL(success, IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN));
+
+		for (vertex_index = 0; vertex_index<NUMBER_OF_VERTICES_PER_QUADRILATERAL; vertex_index++)
 		{
-			if (IDirect3DDevice8_SetVertexDataColor(
-				global_d3d_device,
-				9,
-				vertices[vertex_index].color) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexDataColor(global_d3d_device, 9, vertices[vertex_index].color)");
-			}
-
-			if (IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				4,
-				vertices[vertex_index].u,
-				vertices[vertex_index].v) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, vertices[vertex_index].texcoord.u, vertices[vertex_index].texcoord.v)");
-			}
-
-			if (IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				vertices[vertex_index].x,
-				vertices[vertex_index].y) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, vertices[vertex_index].position.x, vertices[vertex_index].position.y)");
-			}
+			D3DCALL(success, IDirect3DDevice8_SetVertexDataColor(global_d3d_device, 9, vertices[vertex_index].color));
+			D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, vertices[vertex_index].texcoord.u, vertices[vertex_index].texcoord.v));
+			D3DCALL(success, IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, vertices[vertex_index].position.x, vertices[vertex_index].position.y));
 		}
 
-		if (IDirect3DDevice8_End(global_d3d_device) >= 0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_End(global_d3d_device)");
-		}
+		D3DCALL(success, IDirect3DDevice8_End(global_d3d_device));
 
 		if (!success)
-			error(2, "### ERROR rasterizer_text_draw_character failed");
+		{
+			error(_error_silent, "### ERROR rasterizer_text_draw_character failed");
+		}
 	}
 
 	return;
 }
 
-/* ---------- private code */
+void rasterizer_text_end(
+	void)
+{
+	return;
+}

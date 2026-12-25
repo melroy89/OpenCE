@@ -1,121 +1,36 @@
 /*
 DATA_PACKETS.C
-
-symbols in this file:
-0010A5F0 01d0:
-	_code_0010a5f0 (0000)
-0010A7C0 0300:
-	_code_0010a7c0 (0000)
-0010AAC0 02a0:
-	_code_0010aac0 (0000)
-0010AD60 0110:
-	_data_packet_verify (0000)
-0010AE70 0100:
-	_data_packet_encode (0000)
-0010AF70 0100:
-	_data_packet_decode (0000)
-0027D94C 0030:
-	??_C@_0DA@CDEMHOHB@field?5has?5negative?5or?5zero?5count@ (0000)
-0027D980 0047:
-	??_C@_0EH@IJFFLBHG@unknown?5field?5type?5in?5packet?5?8?$CFs@ (0000)
-0027D9C8 0025:
-	??_C@_0CF@HEIDLPDO@c?3?2halo?2SOURCE?2memory?2data_packe@ (0000)
-0027D9F0 0030:
-	??_C@_0DA@LCBBKELK@element_count?$DO?$DN0?5?$CG?$CG?5element_coun@ (0000)
-0027DA20 0028:
-	??_C@_0CI@PGBBKFEI@data_size?$DO?$DN0?5?$CG?$CG?5data_size?$DM?$DNfield@ (0000)
-0027DA48 0049:
-	??_C@_0EJ@PJKAPNNJ@packet?5?8?$CFs?8?5fields?5added?5up?5to?5?$CD@ (0000)
-0027DA94 0035:
-	??_C@_0DF@PHJLJBNP@packet_definition?9?$DOname?5?$CG?$CG?5packe@ (0000)
-0027DACC 001e:
-	??_C@_0BO@OPEJACHI@packet_definition?9?$DOversion?$DO?$DN0?$AA@ (0000)
-0027DAEC 001b:
-	??_C@_0BL@FEHKLID@packet_definition?9?$DOsize?$DO?$DN0?$AA@ (0000)
-0027DB08 0012:
-	??_C@_0BC@CELFOEFM@packet_definition?$AA@ (0000)
-0027DB1C 0017:
-	??_C@_0BH@HPAHFLDG@maximum_buffer_size?$DO?$DN0?$AA@ (0000)
-0027DB34 0016:
-	??_C@_0BG@FEKHCMCH@buffer?5?$CG?$CG?5buffer_size?$AA@ (0000)
-0027DB4C 0017:
-	??_C@_0BH@LODNBOPH@encoded_packet_size?$DO?$DN0?$AA@ (0000)
-0027DB64 000f:
-	??_C@_0P@LFFMEHAO@encoded_packet?$AA@ (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
-#include "memory/data_encoding.h"
-#include "memory/data_packet_groups.h"
-#include "memory/data_packets.h"
-
-/* ---------- constants */
-
-/* ---------- macros */
-
-/* ---------- structures */
+#include "data_packets.h"
 
 /* ---------- prototypes */
 
-static void _data_packet_verify(
-	struct data_packet_definition *packet_definition,
-	short *packet_size,
-	struct data_packet_field *fields,
-	short *field_count);
-
-static void _data_packet_encode(
-	struct data_packet_definition *packet_definition,
-	struct data_encoding_state *state,
-	short packet_version,
-	void const *decoded_packet,
-	short *encoded_packet_size,
-	struct data_packet_field *fields,
-	short *field_count);
-
-static void _data_packet_decode(
-	struct data_packet_definition *packet_definition,
-	struct data_encoding_state *state,
-	short packet_version,
-	void *decoded_packet,
-	short *encoded_packet_size,
-	struct data_packet_field *fields,
-	short *field_count);
-
-/* ---------- globals */
+static void _data_packet_verify(struct data_packet_definition *packet_definition, short *byte_count_reference, struct data_packet_field *first_field, short *field_count_reference);
+static void _data_packet_encode(struct data_packet_definition *packet_definition, struct data_encoding_state *encode_state, short version, void *original_buffer, short *byte_count_reference, struct data_packet_field *first_field, short *field_count_reference);
+static void _data_packet_decode(struct data_packet_definition *packet_definition, struct data_encoding_state *decode_state, short version, void *original_buffer, short *byte_count_reference, struct data_packet_field *first_field, short *field_count_reference);
 
 /* ---------- public code */
 
 void data_packet_verify(
 	struct data_packet_definition *packet_definition)
 {
-	short packet_size;
-	short field_count;
-
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 32, packet_definition);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 33, packet_definition->size>=0);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 34, packet_definition->version>=0);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 35, packet_definition->name && packet_definition->fields);
 
-	if (!packet_definition->initialized)
+	if (!packet_definition->initialized_flag)
 	{
-		_data_packet_verify(packet_definition, &packet_size, packet_definition->fields, &field_count);
-		if (packet_size != packet_definition->size)
-		{
-			display_assert(
-				csprintf(
-					temporary,
-					"packet '%s' fields added up to #%d bytes but should have been #%d bytes.",
-					packet_definition->name,
-					packet_size,
-					packet_definition->size),
-				"c:\\halo\\SOURCE\\memory\\data_packets.c",
-				43,
-				TRUE);
-			system_exit(-1);
-		}
-		packet_definition->initialized = TRUE;
+		short byte_count;
+		short field_count;
+
+		_data_packet_verify(packet_definition, &byte_count, packet_definition->fields, &field_count);
+		match_vassert("c:\\halo\\SOURCE\\memory\\data_packets.c", 43, byte_count==packet_definition->size, csprintf(temporary, "packet '%s' fields added up to #%d bytes but should have been #%d bytes.", packet_definition->name, byte_count, packet_definition->size));
+		packet_definition->initialized_flag = TRUE;
 	}
 
 	return;
@@ -123,440 +38,436 @@ void data_packet_verify(
 
 boolean data_packet_encode(
 	struct data_packet_definition *packet_definition,
-	long packet_version,
-	void const *decoded_packet,
+	short version,
+	void *packet,
 	void *buffer,
 	short *buffer_size,
 	short maximum_buffer_size)
 {
-	struct data_encoding_state state;
-	short version;
+	struct data_encoding_state encode_state;
 
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 61, packet_definition);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 62, buffer && buffer_size);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 63, maximum_buffer_size>=0);
 
 	data_packet_verify(packet_definition);
-	data_encode_new(&state, buffer, maximum_buffer_size);
-	version = (short)packet_version;
-	if (version == NONE)
-		version = packet_definition->version;
-	if (packet_definition->version > 0)
-	{
-		byte version_byte = (byte)version;
-		data_encode_memory(&state, &version_byte, 1, 1);
-	}
-	_data_packet_encode(
-		packet_definition,
-		&state,
-		version,
-		decoded_packet,
-		NULL,
-		packet_definition->fields,
-		NULL);
-	*buffer_size = (short)state.offset;
+	data_encode_new(&encode_state, buffer, maximum_buffer_size);
 
-	return !state.overflow;
+	if (version==NONE)
+	{
+		version = packet_definition->version;
+	}
+
+	if (packet_definition->version>0)
+	{
+		byte temp = (byte)version;
+
+		data_encode_memory(&encode_state, &temp, 1, _1byte);
+	}
+
+	_data_packet_encode(packet_definition, &encode_state, version, packet, NULL, packet_definition->fields, NULL);
+	*buffer_size = (short)encode_state.offset;
+
+	return !encode_state.overflow_flag;
 }
 
 boolean data_packet_decode(
 	struct data_packet_definition *packet_definition,
-	void const *encoded_packet,
+	void *encoded_packet,
 	short encoded_packet_size,
 	void *decoded_packet,
-	short *packet_version,
-	short *decoded_packet_size)
+	short *version_reference,
+	short *actual_encoded_packet_size_reference)
 {
-	struct data_encoding_state state;
+	struct data_encoding_state decode_state;
+	boolean success = FALSE;
 	short version;
-	boolean result;
 
-	result = FALSE;
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 95, encoded_packet);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 96, decoded_packet);
 	match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 97, encoded_packet_size>=0);
 
 	data_packet_verify(packet_definition);
-	data_decode_new(&state, encoded_packet, encoded_packet_size);
-	if (packet_definition->version == 0)
-		version = 0;
-	else
-		version = data_decode_byte(&state);
-	if (version <= packet_definition->version)
-	{
-		_data_packet_decode(
-			packet_definition,
-			&state,
-			version,
-			decoded_packet,
-			NULL,
-			packet_definition->fields,
-			NULL);
-		if (!state.overflow)
-			result = TRUE;
-	}
-	if (packet_version)
-		*packet_version = version;
-	if (decoded_packet_size)
-		*decoded_packet_size = (short)state.offset;
+	data_decode_new(&decode_state, encoded_packet, encoded_packet_size);
 
-	return result;
+	version = !packet_definition->version ? 0 : data_decode_byte(&decode_state);
+
+	if (version<=packet_definition->version)
+	{
+		_data_packet_decode(packet_definition, &decode_state, version, decoded_packet, NULL, packet_definition->fields, NULL);
+
+		if (!decode_state.overflow_flag)
+		{
+			success = TRUE;
+		}
+	}
+
+	if (version_reference)
+	{
+		*version_reference = version;
+	}
+
+	if (actual_encoded_packet_size_reference)
+	{
+		*actual_encoded_packet_size_reference = (short)decode_state.offset;
+	}
+
+	return success;
 }
 
 /* ---------- private code */
 
 static void _data_packet_verify(
 	struct data_packet_definition *packet_definition,
-	short *packet_size,
-	struct data_packet_field *fields,
-	short *field_count)
+	short *byte_count_reference,
+	struct data_packet_field *first_field,
+	short *field_count_reference)
 {
-	short field_size;
-	short total_size;
-	struct data_packet_field *field;
+	struct data_packet_field *field = first_field;
+	short byte_count = 0;
 
-	field = fields;
-	total_size = 0;
-	/* BUG (original): a first version-ineligible field reads an indeterminate
-	 * field_size; later ineligible fields reuse the preceding size. A corrected
-	 * build should initialize field_size to zero before the loop. */
-	while (field->type != _data_packet_field_end)
+	while (field->type!=__pack_end)
 	{
-		if (field->type < 0 || field->type >= _data_packet_field_type_count)
-		{
-			display_assert(
-				csprintf(
-					temporary,
-					"unknown field type in packet '%s' (probably missing '__pack_pack_end')",
-					packet_definition->name),
-				"c:\\halo\\SOURCE\\memory\\data_packets.c",
-				142,
-				TRUE);
-			system_exit(-1);
-		}
-		if (field->count <= 0)
-		{
-			display_assert(
-				csprintf(
-					temporary,
-					"field has negative or zero count in packet '%s'",
-					packet_definition->name),
-				"c:\\halo\\SOURCE\\memory\\data_packets.c",
-				144,
-				TRUE);
-			system_exit(-1);
-		}
+		short size;
 
-		if (packet_definition->version >= field->minimum_version &&
-			(packet_definition->version <= field->maximum_version || field->maximum_version == 0))
+		match_vassert("c:\\halo\\SOURCE\\memory\\data_packets.c", 142, field->type>=0 && field->type<NUMBER_OF_PACKET_FIELD_TYPES, csprintf(temporary, "unknown field type in packet '%s' (probably missing '__pack_pack_end')", packet_definition->name));
+		match_vassert("c:\\halo\\SOURCE\\memory\\data_packets.c", 144, field->count>0, csprintf(temporary, "field has negative or zero count in packet '%s'", packet_definition->name));
+
+		if (packet_definition->version>=field->first_version && (packet_definition->version<=field->last_version || field->last_version==0))
 		{
 			switch (field->type)
 			{
-			case _data_packet_field_pad:
-			case _data_packet_field_bytes:
-			case _data_packet_field_raw:
-				field_size = field->count;
+			case __pack_pad:
+				size = field->count;
 				break;
-			case _data_packet_field_shorts:
-				field_size = field->count * sizeof(short);
+			case __pack_char:
+				size = field->count;
 				break;
-			case _data_packet_field_longs:
-				field_size = field->count * sizeof(long);
+			case __pack_short:
+				size = field->count*sizeof(short);
 				break;
-			case _data_packet_field_int64s:
-				field_size = field->count * sizeof(__int64);
+			case __pack_long:
+				size = field->count*sizeof(long);
 				break;
-			case _data_packet_field_string:
-				field_size = field->count + 1;
+			case __pack_int64:
+				size = field->count*sizeof(unsigned __int64);
 				break;
-			case _data_packet_field_data:
-				field_size = field->count + sizeof(short);
+			case __pack_string:
+				size = field->count + 1;
 				break;
-			case _data_packet_field_array:
-			{
-				short element_size;
-				short element_field_count;
+			case __pack_data:
+				size = field->count + sizeof(short);
+				break;
+			case __pack_array:
+				{
+					short element_byte_count;
+					short element_field_count;
 
-				_data_packet_verify(packet_definition, &element_size, field + 1, &element_field_count);
-				field_size = sizeof(short) + field->count * element_size;
-				field += element_field_count;
+					_data_packet_verify(packet_definition, &element_byte_count, field + 1, &element_field_count);
+					size = field->count*element_byte_count + sizeof(short);
+					field += element_field_count;
+				}
 				break;
-			}
-			case _data_packet_field_end:
-				field_size = 0;
+			case __pack_fixed_data:
+				size = field->count;
+				break;
+			case __pack_end:
+				size = 0;
 				break;
 			default:
-				display_assert(NULL, "c:\\halo\\SOURCE\\memory\\data_packets.c", 193, TRUE);
-				system_exit(-1);
-				break;
+				match_halt("c:\\halo\\SOURCE\\memory\\data_packets.c", 193);
 			}
 		}
-		field->size = field_size;
-		total_size += field_size;
+
+		field->size = size;
+		byte_count += size;
 		field++;
 	}
-	if (field_count)
-		*field_count = (short)(field - fields + 1);
-	if (packet_size)
-		*packet_size = total_size;
+
+	if (field_count_reference)
+	{
+		*field_count_reference = field - first_field + 1;
+	}
+
+	if (byte_count_reference)
+	{
+		*byte_count_reference = byte_count;
+	}
 
 	return;
 }
 
 static void _data_packet_encode(
 	struct data_packet_definition *packet_definition,
-	struct data_encoding_state *state,
-	short packet_version,
-	void const *decoded_packet,
-	short *encoded_packet_size,
-	struct data_packet_field *fields,
-	short *field_count)
+	struct data_encoding_state *encode_state,
+	short version,
+	void *original_buffer,
+	short *byte_count_reference,
+	struct data_packet_field *first_field,
+	short *field_count_reference)
 {
-	struct data_packet_field *field;
-	byte const *decoded_data;
-	byte const *decoded_start;
+	struct data_packet_field *field = first_field;
+	byte *buffer = (byte *)original_buffer;
 
-	field = fields;
-	decoded_data = decoded_packet;
-	decoded_start = decoded_data;
-	while (field->type != _data_packet_field_end)
+	while (field->type!=__pack_end)
 	{
-		if (packet_version >= field->minimum_version &&
-			(packet_version <= field->maximum_version || field->maximum_version == 0))
+		if (version>=field->first_version && (version<=field->last_version || field->last_version==0))
 		{
 			switch (field->type)
 			{
-			case _data_packet_field_pad:
+			case __pack_pad:
 				break;
-			case _data_packet_field_bytes:
-				data_encode_memory(state, decoded_data, field->count, 1);
+			case __pack_char:
+				data_encode_memory(encode_state, buffer, field->count, _1byte);
 				break;
-			case _data_packet_field_shorts:
-				data_encode_memory(state, decoded_data, field->count, -2);
+			case __pack_short:
+				data_encode_memory(encode_state, buffer, field->count, _2byte);
 				break;
-			case _data_packet_field_longs:
-				data_encode_memory(state, decoded_data, field->count, -4);
+			case __pack_long:
+				data_encode_memory(encode_state, buffer, field->count, _4byte);
 				break;
-			case _data_packet_field_int64s:
-				data_encode_memory(state, decoded_data, field->count, -8);
+			case __pack_int64:
+				data_encode_memory(encode_state, buffer, field->count, _8byte);
 				break;
-			case _data_packet_field_string:
-				data_encode_string(state, (char const *)decoded_data, field->count);
+			case __pack_string:
+				data_encode_string(encode_state, (char *)buffer, field->count);
 				break;
-			case _data_packet_field_data:
-			{
-				short data_size = *(short const *)decoded_data;
-				byte const *data = decoded_data + sizeof(short);
-
-				match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 253, data_size>=0 && data_size<=field->count);
-				if (data_size < 0 || data_size > field->count)
-					data_size = 0;
-				data_encode_integer(state, data_size, field->count);
-				data_encode_memory(state, data, data_size, 1);
-				break;
-			}
-			case _data_packet_field_raw:
-				data_encode_memory(state, decoded_data, field->count, 1);
-				break;
-			case _data_packet_field_array:
-			{
-				short element_count = *(short const *)decoded_data;
-				short element_field_count;
-				byte const *element = decoded_data + sizeof(short);
-
-				_data_packet_verify(
-					packet_definition,
-					NULL,
-					field + 1,
-					&element_field_count);
-				match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 281, element_count>=0 && element_count<=field->count);
-				if (element_count < 0 || element_count > field->count)
-					element_count = 0;
-				data_encode_integer(state, element_count, field->count);
-				while (element_count-- > 0)
+			case __pack_data:
 				{
-					short element_size;
+					byte *data = buffer;
+					short data_size = *(short *)data;
 
-					_data_packet_encode(
-						packet_definition,
-						state,
-						packet_version,
-						element,
-						&element_size,
-						field + 1,
-						NULL);
-					element += element_size;
+					data += sizeof(short);
+					match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 253, data_size>=0 && data_size<=field->count);
+
+					if (data_size<0 || data_size>field->count)
+					{
+						data_size = 0;
+					}
+
+					data_encode_integer(encode_state, data_size, field->count);
+					data_encode_memory(encode_state, data, data_size, _1byte);
 				}
-				field += element_field_count;
 				break;
-			}
+			case __pack_fixed_data:
+				data_encode_memory(encode_state, buffer, field->count, _1byte);
+				break;
+			case __pack_array:
+				{
+					short element_count = *(short *)buffer;
+					short element_index;
+					byte *element = buffer + sizeof(short);
+					short byte_count;
+					short field_count;
+
+					_data_packet_verify(packet_definition, NULL, field + 1, &field_count);
+					match_assert("c:\\halo\\SOURCE\\memory\\data_packets.c", 281, element_count>=0 && element_count<=field->count);
+
+					if (element_count<0 || element_count>field->count)
+					{
+						element_count = 0;
+					}
+
+					data_encode_integer(encode_state, element_count, field->count);
+
+					for (element_index = 0; element_index<element_count; element_index++)
+					{
+						_data_packet_encode(packet_definition, encode_state, version, element, &byte_count, field + 1, NULL);
+						element = (byte *)offset_pointer(element, byte_count);
+					}
+
+					field += field_count;
+				}
+				break;
 			default:
-				display_assert(NULL, "c:\\halo\\SOURCE\\memory\\data_packets.c", 297, TRUE);
-				system_exit(-1);
-				break;
+				match_halt("c:\\halo\\SOURCE\\memory\\data_packets.c", 297);
 			}
 		}
 		else
 		{
 			switch (field->type)
 			{
-			case _data_packet_field_pad:
+			case __pack_pad:
 				break;
-			case _data_packet_field_bytes:
-			case _data_packet_field_shorts:
-			case _data_packet_field_longs:
-			case _data_packet_field_int64s:
-			case _data_packet_field_raw:
-				data_encode_memory(state, NULL, field->count, 1);
+			case __pack_char:
+			case __pack_short:
+			case __pack_long:
+			case __pack_int64:
+			case __pack_fixed_data:
+				data_encode_memory(encode_state, NULL, field->count, _1byte);
 				break;
-			case _data_packet_field_string:
-			{
-				byte zero;
+			case __pack_string:
+				{
+					byte temp = 0;
 
-				zero = 0;
-				data_encode_memory(state, &zero, 1, 1);
+					data_encode_memory(encode_state, &temp, 1, _1byte);
+				}
 				break;
-			}
-			case _data_packet_field_data:
-			case _data_packet_field_array:
-				data_encode_integer(state, 0, field->count);
+			case __pack_data:
+			case __pack_array:
+				data_encode_integer(encode_state, 0, field->count);
 				break;
 			default:
-				display_assert(NULL, "c:\\halo\\SOURCE\\memory\\data_packets.c", 324, TRUE);
-				system_exit(-1);
-				break;
+				match_halt("c:\\halo\\SOURCE\\memory\\data_packets.c", 324);
 			}
 		}
-		decoded_data += field->size;
+
+		buffer = (byte *)offset_pointer(buffer, field->size);
 		field++;
 	}
-	if (field_count)
-		*field_count = (short)(field - fields + 1);
-	if (encoded_packet_size)
-		*encoded_packet_size = (short)(decoded_data - decoded_start);
+
+	if (field_count_reference)
+	{
+		*field_count_reference = field - first_field + 1;
+	}
+
+	if (byte_count_reference)
+	{
+		*byte_count_reference = buffer - (byte *)original_buffer;
+	}
 
 	return;
 }
 
 static void _data_packet_decode(
 	struct data_packet_definition *packet_definition,
-	struct data_encoding_state *state,
-	short packet_version,
-	void *decoded_packet,
-	short *encoded_packet_size,
-	struct data_packet_field *fields,
-	short *field_count)
+	struct data_encoding_state *decode_state,
+	short version,
+	void *original_buffer,
+	short *byte_count_reference,
+	struct data_packet_field *first_field,
+	short *field_count_reference)
 {
-	struct data_packet_field *field;
-	byte *decoded_data;
-	byte *decoded_start;
+	struct data_packet_field *field = first_field;
+	byte *buffer = (byte *)original_buffer;
 
-	field = fields;
-	decoded_data = decoded_packet;
-	decoded_start = decoded_data;
-	while (field->type != _data_packet_field_end)
+	while (field->type!=__pack_end)
 	{
-		if (packet_version >= field->minimum_version &&
-			(packet_version <= field->maximum_version || field->maximum_version == 0))
+		if (version>=field->first_version && (version<=field->last_version || field->last_version==0))
 		{
 			switch (field->type)
 			{
-			case _data_packet_field_bytes:
-			{
-				void *source = data_decode_memory(state, field->count, 1);
-				if (source)
-					csmemcpy(decoded_data, source, field->count);
-				break;
-			}
-			case _data_packet_field_shorts:
-			{
-				void *source = data_decode_memory(state, field->count, -2);
-				if (source)
-					csmemcpy(decoded_data, source, field->count * sizeof(short));
-				break;
-			}
-			case _data_packet_field_longs:
-			{
-				void *source = data_decode_memory(state, field->count, -4);
-				if (source)
-					csmemcpy(decoded_data, source, field->count * sizeof(long));
-				break;
-			}
-			case _data_packet_field_int64s:
-			{
-				void *source = data_decode_memory(state, field->count, -8);
-				if (source)
-					csmemcpy(decoded_data, source, field->count * sizeof(__int64));
-				break;
-			}
-			case _data_packet_field_string:
-			{
-				char *string = data_decode_string(state, field->count);
-				if (string)
-					csstrcpy((char *)decoded_data, string);
-				break;
-			}
-			case _data_packet_field_data:
-			{
-				short data_size;
-				void *source;
-
-				data_size = (short)data_decode_integer(state, field->count);
-				*(short *)decoded_data = data_size;
-				source = data_decode_memory(state, data_size, 1);
-				if (source)
-					csmemcpy(decoded_data + sizeof(short), source, data_size);
-				break;
-			}
-			case _data_packet_field_raw:
-			{
-				void *source = data_decode_memory(state, field->count, 1);
-				if (source)
-					csmemcpy(decoded_data, source, field->count);
-				break;
-			}
-			case _data_packet_field_array:
-			{
-				short element_count;
-				short element_size;
-				short element_field_count;
-				byte *element;
-
-				element_count = (short)data_decode_integer(state, field->count);
-				_data_packet_verify(packet_definition, NULL, field + 1, &element_field_count);
-				if (element_count < 0 || element_count > field->count)
-					element_count = 0;
-				*(short *)decoded_data = element_count;
-				element = decoded_data + sizeof(short);
-				while (element_count-- > 0)
+			case __pack_char:
 				{
-					_data_packet_decode(
-						packet_definition,
-						state,
-						packet_version,
-						element,
-						&element_size,
-						field + 1,
-						NULL);
-					element += element_size;
+					void *data = data_decode_memory(decode_state, field->count, _1byte);
+
+					if (data)
+					{
+						memcpy(buffer, data, field->count);
+					}
 				}
-				field += element_field_count;
 				break;
-			}
-			case _data_packet_field_pad:
-			default:
+			case __pack_short:
+				{
+					void *data = data_decode_memory(decode_state, field->count, _2byte);
+
+					if (data)
+					{
+						memcpy(buffer, data, field->count*sizeof(short));
+					}
+				}
+				break;
+			case __pack_long:
+				{
+					void *data = data_decode_memory(decode_state, field->count, _4byte);
+
+					if (data)
+					{
+						memcpy(buffer, data, field->count*sizeof(long));
+					}
+				}
+				break;
+			case __pack_int64:
+				{
+					void *data = data_decode_memory(decode_state, field->count, _8byte);
+
+					if (data)
+					{
+						memcpy(buffer, data, field->count*sizeof(unsigned __int64));
+					}
+				}
+				break;
+			case __pack_string:
+				{
+					char *string = data_decode_string(decode_state, field->count);
+
+					if (string)
+					{
+						strcpy((char *)buffer, string);
+					}
+				}
+				break;
+			case __pack_data:
+				{
+					short data_size = (short)data_decode_integer(decode_state, field->count);
+					void *data;
+
+					*(short *)buffer = data_size;
+					data = data_decode_memory(decode_state, data_size, _1byte);
+
+					if (data)
+					{
+						memcpy(buffer + sizeof(short), data, data_size);
+					}
+				}
+				break;
+			case __pack_fixed_data:
+				{
+					void *data = data_decode_memory(decode_state, field->count, _1byte);
+
+					if (data)
+					{
+						memcpy(buffer, data, field->count);
+					}
+				}
+				break;
+			case __pack_array:
+				{
+					short element_count = (short)data_decode_integer(decode_state, field->count);
+					byte *element;
+					short byte_count;
+					short field_count;
+					short element_index;
+
+					_data_packet_verify(packet_definition, NULL, field + 1, &field_count);
+
+					if (element_count<0 || element_count>field->count)
+					{
+						element_count = 0;
+					}
+
+					*(short *)buffer = element_count;
+					element = buffer + sizeof(short);
+
+					for (element_index = 0; element_index<element_count; element_index++)
+					{
+						_data_packet_decode(packet_definition, decode_state, version, element, &byte_count, field + 1, NULL);
+						element = (byte *)offset_pointer(element, byte_count);
+					}
+
+					field += field_count;
+				}
 				break;
 			}
 		}
 		else
-			csmemset(decoded_data, 0, field->size);
-		decoded_data += field->size;
+		{
+			memset(buffer, 0, field->size);
+		}
+
+		buffer = (byte *)offset_pointer(buffer, field->size);
 		field++;
 	}
-	if (field_count)
-		*field_count = (short)(field - fields + 1);
-	if (encoded_packet_size)
-		*encoded_packet_size = (short)(decoded_data - decoded_start);
+
+	if (field_count_reference)
+	{
+		*field_count_reference = field - first_field + 1;
+	}
+
+	if (byte_count_reference)
+	{
+		*byte_count_reference = buffer - (byte *)original_buffer;
+	}
 
 	return;
 }

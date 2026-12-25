@@ -10,14 +10,32 @@ header included in hcex build.
 
 /* ---------- headers */
 
-#include "cseries/cseries.h"
-#include "tag_files/tag_groups.h"
+#include "shader_definitions.h"
 
 /* ---------- constants */
 
 enum
 {
 	WEATHER_PARTICLE_SYSTEM_DEFINITION_TAG = 'rain',
+	WEATHER_PARTICLE_SYSTEM_DEFINITION_VERSION = 1,
+};
+
+enum
+{
+	MAXIMUM_NUMBER_OF_WEATHER_PARTICLE_TYPES = 8,
+};
+
+enum
+{
+	_weather_particle_type_random_rotation_bit = 2,
+	NUMBER_OF_WEATHER_PARTICLE_TYPE_FLAGS
+};
+
+enum
+{
+	_weather_particle_direction_source_velocity = 0,
+	_weather_particle_direction_source_acceleration,
+	NUMBER_OF_WEATHER_PARTICLE_DIRECTION_SOURCE_TYPES
 };
 
 /* ---------- macros */
@@ -26,15 +44,51 @@ enum
 
 /* ---------- structures */
 
+struct weather_particle_type_definition
+{
+	char name[TAG_STRING_LENGTH+1];
+	unsigned long flags;
+	real distance_fadein_start;
+	real distance_fadein_end;
+	real distance_fadeout_start;
+	real distance_fadeout_end;
+	real height_fadein_start;
+	real height_fadein_end;
+	real height_fadeout_start;
+	real height_fadeout_end;
+	long unused[24];
+	real particle_count_lower_bound;
+	real particle_count_upper_bound;
+	struct tag_reference physics;	// point_physics_definition
+	long unused2[4];
+	real acceleration_lower_bound;
+	real acceleration_upper_bound;
+	real acceleration_turning_rate;
+	real acceleration_magnitude_rate;
+	long unused3[8];
+	real radius_lower_bound;
+	real radius_upper_bound;
+	real animation_rate_lower_bound;
+	real animation_rate_upper_bound;
+	real rotation_rate_lower_bound;
+	real rotation_rate_upper_bound;
+	long unused4[8];
+	real_argb_color color_lower_bound;
+	real_argb_color color_upper_bound;
+	real runtime_oo_width;
+	long unused5[15];
+	struct tag_reference bitmap;	// bitmap_group
+	short direction_render_type;
+	short direction_source;
+	struct shader_effect shader;
+};
+
 struct weather_particle_system_definition
 {
 	unsigned long flags;
 	long unused[8];
-	struct tag_block particle_types;
+	struct tag_block particle_types;	// weather_particle_type_definition
 };
-
-typedef char weather_particle_system_definition_size_assert[
-	sizeof(struct weather_particle_system_definition) == 0x30 ? 1 : -1];
 
 /* ---------- prototypes/EXAMPLE.C */
 

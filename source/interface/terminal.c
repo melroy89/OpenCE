@@ -1,69 +1,23 @@
 /*
 TERMINAL.C
-
-symbols in this file:
-000D2B20 0040:
-	_terminal_initialize (0000)
-000D2B60 0030:
-	_terminal_dispose (0000)
-000D2B90 0090:
-	_code_000d2b90 (0000)
-000D2C20 0030:
-	_terminal_clear (0000)
-000D2C50 0010:
-	_terminal_gets_active (0000)
-000D2C60 0080:
-	_terminal_gets_begin (0000)
-000D2CE0 0020:
-	_terminal_gets_end (0000)
-000D2D00 00c0:
-	_code_000d2d00 (0000)
-000D2DC0 0050:
-	_code_000d2dc0 (0000)
-000D2E10 02b0:
-	_terminal_draw (0000)
-000D30C0 00a0:
-	_code_000d30c0 (0000)
-000D3160 0030:
-	_terminal_update (0000)
-000D3190 0130:
-	_terminal_printf (0000)
-002712D0 0006:
-	_terminal_tab_stops (0000)
-002712D8 0010:
-	??_C@_0BA@LJDMLJDP@terminal?5output?$AA@ (0000)
-002712E8 0006:
-	??_C@_05HDBKIDE@state?$AA@ (0000)
-002712F0 0024:
-	??_C@_0CE@JGPOFDIE@c?3?2halo?2SOURCE?2interface?2termina@ (0000)
-00271314 0015:
-	??_C@_0BF@NFLIKMOD@new_line_index?$CB?$DNNONE?$AA@ (0000)
-00271330 0050:
-	??_C@_0FA@BEBNLNOA@terminal_printf?5call?5generated?5?$CF@ (0000)
-00301D99 0001:
-	_terminal_render_enable (0000)
-00454224 001c:
-	_bss_00454224 (0000)
 */
 
 /* ---------- headers */
 
 #include "cseries.h"
 #include "terminal.h"
-
-#include "cache_files.h"
-#include "game.h"
-#include "data.h"
-#include "interface.h"
-#include "console.h"
-#include "telnet_console.h"
-#include "rasterizer.h"
+#include "objects.h"
+#include "collision_bsp.h"
 #include "render.h"
-#include "draw_string.h"
-#include "byte_swapping.h"
-#include "tag_groups.h"
-#include "text_group.h"
+#include "unicode.h"
+#include "rasterizer.h"
+#include "console.h"
+#include "input_abstraction.h"
+#include "input_windows.h"
 #include "font_group.h"
+#include "cinematics.h"
+#include "shell.h"
+#include "telnet_console.h"
 
 /* ---------- constants */
 
@@ -235,7 +189,7 @@ void terminal_draw(
 			terminal_gets_bounds.y1 = render.camera.window_bounds.y1;
 
 			offset_rectangle2d(&terminal_gets_bounds, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
-			draw_string_set_draw_mode(font_tag_index, NONE, 0, 0, &terminal_globals.input_state->color);
+			draw_string_set_draw_mode(font_tag_index, _text_style_plain, _text_justification_left, 0, &terminal_globals.input_state->color);
 
 			if (terminal_globals.insertion_point_visible)
 			{
@@ -287,7 +241,7 @@ void terminal_draw(
 					);
 				}
 
-				draw_string_set_draw_mode(font_tag_index, NONE, 0, 0, &color);
+				draw_string_set_draw_mode(font_tag_index, _text_style_plain, _text_justification_left, 0, &color);
 				rasterizer_draw_string(&terminal_gets_bounds, NULL, NULL, 0, line->buffer);
 				draw_string_set_tab_stops(terminal_tab_stops, 0);
 			}
